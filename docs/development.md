@@ -11,7 +11,7 @@ src/kelder/machine.py      the machine, as the rest of kelder sees it
 src/kelder/qemu.py         the machine itself: QEMU, virtiofsd and ssh
 src/kelder/provision.py    create and provision the guest (kelder self setup)
 src/kelder/smoketest.py    test the host's QEMU (kelder self smoketest)
-src/kelder/machines.py     list, stop and delete machines (kelder self list, stop, delete)
+src/kelder/machines.py     list, stop, clean and delete machines (kelder self list, stop, clean, delete)
 src/kelder/mise.py         tools a project lists in its mise.toml
 src/kelder/guest/          files setup copies into the guest:
   testvm                     throwaway QEMU/KVM VMs (/usr/local/bin)

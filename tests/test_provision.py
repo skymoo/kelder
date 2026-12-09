@@ -8,6 +8,7 @@ import io
 import json
 import os
 import shlex
+import subprocess
 import tempfile
 import time
 import unittest
@@ -16,7 +17,7 @@ from unittest import mock
 
 from test_end_to_end import link_stand_ins, stop_stand_ins
 
-from kelder import mise, provision, qemu, settings, smoketest
+from kelder import machines, mise, provision, qemu, session, settings, smoketest
 
 
 class Provision(unittest.TestCase):
@@ -146,6 +147,112 @@ class Provision(unittest.TestCase):
         self.assertNotIn("Creating machine", out)
         self.assertEqual(self.calls("qemu-img"), [])
         self.assertFalse((self.machine_dir() / "id_ed25519").exists())
+
+    def test_clean_frees_space_in_a_stopped_machine_and_stops_it_again(self):
+        self.machine_dir().mkdir(parents=True)
+        (self.machine_dir() / "disk.qcow2").touch()
+        out = self.run_quietly(functools.partial(machines.clean, "fake"))
+        self.assertIn("kelder: cleaning machine 'fake'...", out)
+        steps = [["podman", "image", "prune", "-a", "-f"], ["apt-get", "clean"],   # the fake guest is root
+                 ["bash", "-c", machines.OLD_CLAUDE, "_", "remove"], ["bash", "-c", machines.PRUNE_UV],
+                 ["fstrim", "/"]]
+        commands = self.guest_commands()
+        self.assertEqual([c for c in commands if c in steps], steps)
+        self.assertIn("Cleaned machine 'fake', freeing 0.0 GiB:", out)   # the fake guest gives no sizes
+        self.assertIn("kelder: stopping machine 'fake'...", out)
+        self.assertEqual(commands[-1][-1], "poweroff")
+        self.assertFalse(self.machine_running())
+
+    def test_clean_n_removes_nothing_and_runs_while_a_session_uses_the_machine(self):
+        self.machine_dir().mkdir(parents=True)
+        (self.machine_dir() / "disk.qcow2").touch()
+        with mock.patch.object(session, "used", return_value=["/proj"]):
+            out = self.run_quietly(functools.partial(machines.clean, "fake", dry=True))
+            self.assertIn("Cleaning machine 'fake' would free at least 0.0 GiB:", out)
+            commands = self.guest_commands()
+            for removal in (["podman", "image", "prune", "-a", "-f"], ["apt-get", "clean"], ["fstrim", "/"],
+                            ["bash", "-c", machines.PRUNE_UV], ["bash", "-c", machines.OLD_CLAUDE, "_", "remove"]):
+                self.assertNotIn(removal, commands)
+            self.assertIn(["bash", "-c", machines.OLD_CLAUDE, "_", "list"], commands)
+            self.assertFalse(self.machine_running())   # it had to start the machine
+            with self.assertRaises(SystemExit):        # the real thing is refused
+                out = self.run_quietly(functools.partial(machines.clean, "fake"))
+
+    def canned_guest(self):
+        """A guest for clean with two unused images, one more of root's,
+        apt's packages and two old Claude versions, where `apt-get clean`
+        fails. Its sessions are not root's."""
+        answers = {
+            ("podman", "images"): json.dumps([
+                {"Id": "a" * 64, "Names": ["quay.io/one:1"], "Containers": 0},
+                {"Id": "b" * 64, "Names": None, "Containers": 0},
+                {"Id": "c" * 64, "Names": ["quay.io/used:1"], "Containers": 1}]),
+            ("podman", "system"): json.dumps([{"Type": "Images", "RawReclaimable": 3 << 30},
+                                              {"Type": "Containers", "RawReclaimable": 0}]),
+            ("bash", "-c", machines.OLD_CLAUDE, "_", "list"): f"{1 << 30} 2.1.337\n{1 << 29} 2.1.339\n",
+            ("id", "-u"): "1000\n",
+            ("sudo", "podman", "images"): json.dumps([{"Id": "d" * 64, "Names": ["quay.io/root:1"], "Containers": 0}]),
+            ("sudo", "podman", "system"): json.dumps([{"Type": "Images", "RawReclaimable": 1 << 30}]),
+            ("sudo", "du"): f"{1 << 29}\t/var/cache/apt/archives\n",
+        }
+        # The disk's use before a clean, then as each step leaves it.
+        usage = iter(f"Used\n{n << 29}\n" for n in (20, 14, 12, 12, 9, 8))
+
+        def guest(*cmd, capture=None):
+            if cmd[0] == "df":
+                return 0, next(usage)
+            if cmd == ("sudo", "apt-get", "clean"):
+                return 100, "Reading...\nE: could not get lock\n"
+            return 0, next((answers[key] for key in (cmd, cmd[:3], cmd[:2]) if key in answers), "")
+
+        return mock.patch.object(machines.machine, "guest", guest), mock.patch.object(provision, "guest", guest)
+
+    def test_clean_n_says_what_would_go_and_how_much(self):
+        machine_guest, provision_guest = self.canned_guest()
+        with machine_guest, provision_guest:
+            out = self.run_quietly(lambda: machines.show_rows("Would free at least", machines.plan()))
+        self.assertEqual(out.splitlines(), [
+            "Would free at least 6.0 GiB:",
+            "    3.0 GiB  container images no container uses: quay.io/one:1 bbbbbbbbbbbb",
+            "    1.0 GiB  root's container images no container uses: quay.io/root:1",
+            "    0.5 GiB  apt's downloaded packages",
+            "    1.5 GiB  old Claude Code versions: 2.1.337 2.1.339",
+        ])
+
+    def test_clean_says_what_each_step_freed_and_reports_one_that_failed(self):
+        machine_guest, provision_guest = self.canned_guest()
+        ok = []
+        with machine_guest, provision_guest:
+            out = self.run_quietly(lambda: ok.append(machines.remove("fake")))
+        self.assertEqual(ok, [False])
+        self.assertEqual(out.splitlines(), [
+            "kelder: cleaning machine 'fake'...",
+            "warning: could not remove apt's downloaded packages: E: could not get lock",
+            "Cleaned machine 'fake', freeing 6.0 GiB:",
+            "    3.0 GiB  container images no container uses: quay.io/one:1 bbbbbbbbbbbb",
+            "    1.0 GiB  root's container images no container uses: quay.io/root:1",
+            "    0.0 GiB  apt's downloaded packages",
+            "    1.5 GiB  old Claude Code versions: 2.1.337 2.1.339",
+            "    0.5 GiB  uv's unused cache entries",
+        ])
+
+    def test_clean_lists_or_removes_every_claude_version_but_the_one_in_use(self):
+        home = self.tmp / "home"
+        versions = home / ".local/share/claude/versions"
+        versions.mkdir(parents=True)
+        (home / ".local/bin").mkdir(parents=True)
+
+        def old(action):
+            for version in ("1.0", "1.1", "1.2"):
+                (versions / version).write_text(version)
+            p = subprocess.run(["bash", "-c", machines.OLD_CLAUDE, "_", action], check=True, text=True,
+                               stdout=subprocess.PIPE, env={"HOME": str(home), "PATH": "/usr/bin:/bin"})
+            return p.stdout, sorted(p.name for p in versions.iterdir())
+
+        self.assertEqual(old("remove"), ("", ["1.0", "1.1", "1.2"]))   # no claude command: nothing to go by
+        (home / ".local/bin/claude").symlink_to(versions / "1.1")
+        self.assertEqual(old("list"), ("3 1.0\n3 1.2\n", ["1.0", "1.1", "1.2"]))
+        self.assertEqual(old("remove"), ("", ["1.1"]))
 
     def test_smoketest_refuses_the_main_machine(self):
         with mock.patch.dict(os.environ, {"VM": "kelder"}), self.assertRaises(SystemExit):

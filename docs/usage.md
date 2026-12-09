@@ -14,6 +14,7 @@ kelder self shell                       # a shell in the guest instead of Claude
 kelder [--] [CLAUDE_ARGS...]
 kelder self [-C DIR] [-a DIR]... [--] [CLAUDE_ARGS...]
 kelder self shell [-C DIR] [-a DIR]...
+kelder self clean [-n] [NAME]
 kelder self delete NAME
 kelder self help
 kelder self list
@@ -55,6 +56,15 @@ own:
 - `self stop [NAME]`: stop the machine `NAME`, or the one this project
   uses. For a machine left running by a session that was killed, or one
   that has hung; it is refused while a session is using the machine.
+- `self clean [-n] [NAME]`: free disk space in the machine `NAME`, or the
+  one this project uses. It removes container images no container uses,
+  apt's downloaded packages, unused entries in uv's cache and every
+  Claude Code version but the current one, all of which can be downloaded
+  again, then gives the freed space back to the host. A stopped machine
+  is started for it and stopped again; it is refused while a session is
+  using the machine. With `-n` it removes nothing and lists what it would
+  remove and how much space that frees, which it does even while a
+  session is using the machine.
 - `self delete NAME`: stop the machine `NAME` and delete it, disk and
   all, after asking you to confirm. Claude's state is not in the machine,
   so nothing of that is lost. It is refused while a session is using the

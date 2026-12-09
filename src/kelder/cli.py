@@ -32,6 +32,7 @@ Usage: kelder [--] [CLAUDE_ARGS...]
        kelder self [-C DIR] [-a DIR]... [--] [CLAUDE_ARGS...]
        kelder self shell [-C DIR] [-a DIR]...
        kelder self COMMAND
+       kelder self clean [-n] [NAME]
        kelder self delete NAME
        kelder self stop [NAME]
 
@@ -45,6 +46,10 @@ Options (after self):
   --       end of kelder options; the rest goes to claude
 
 Commands (after self):
+  clean      free disk space in the machine NAME, or this project's:
+             unused container images, apt's and uv's caches and old
+             Claude Code versions; refused while a session is using
+             it. With -n it only says what it would remove
   delete     stop and delete the machine NAME, after asking; refused
              while a session is using it
   help       show this help
@@ -86,7 +91,7 @@ Environment:
                 them
 """
 
-COMMANDS = ("delete", "help", "list", "setup", "smoketest", "stop", "version")
+COMMANDS = ("clean", "delete", "help", "list", "setup", "smoketest", "stop", "version")
 
 # What runs in the guest. It gets the primary directory, the state directory,
 # the machine's name, the number of extra directories, the
@@ -334,7 +339,7 @@ def main(argv: list[str] | None = None) -> None:
     cfg = config.load(primary)
     if cfg.vm and not settings.env("VM", ""):
         settings.VM = cfg.vm
-    if command in ("list", "stop", "delete"):
+    if command in ("list", "stop", "clean", "delete"):
         from . import machines
         machines.run(command, rest)
         return
