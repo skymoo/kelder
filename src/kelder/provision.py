@@ -64,13 +64,17 @@ GUEST_FILES = [
 STAMP = "/var/lib/kelder-updated"
 UPDATE_DAYS = 7
 
-# Upgrade everything and install the packages given.
+# Upgrade everything and install the packages given, then remove what
+# would otherwise pile up in the guest: packages nothing needs any more,
+# old kernels among them, and the downloaded package files.
 APT = """
 set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive
 apt-get -q -o Acquire::Retries=3 update
 apt-get -q -y -o Acquire::Retries=3 full-upgrade
 apt-get -q -y -o Acquire::Retries=3 install "$@"
+apt-get -q -y autoremove
+apt-get -q clean
 """
 
 # Install uv with its standalone installer (there is no Debian package), or
