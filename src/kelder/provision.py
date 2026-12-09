@@ -168,6 +168,7 @@ def update_guest(quiet: bool = False, extra: list[str] | None = None) -> tuple[i
         rc, out = guest(*cmd, capture=capture)
         if rc != 0:
             return rc, out
+    machine.record("updated")
     return 0, ""
 
 
@@ -181,6 +182,7 @@ def update_if_stale() -> None:
         return
     stamp = guest("bash", "-c", READ_STAMP, "_", STAMP, capture="out")[1].strip()
     if stamp.isdigit():
+        machine.record("updated", int(stamp))   # machines older than the host's record
         days = int((time.time() - int(stamp)) // 86400)
         if days < UPDATE_DAYS:
             return

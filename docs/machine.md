@@ -19,7 +19,8 @@ attached directories and sessions go over ssh to a port on localhost.
 
 ## Files on the host
 
-The machine's disk, ssh key and cloud-init seed are in
+The machine's disk, ssh key and cloud-init seed, and the times it was
+last started and updated, are in
 `~/.local/share/kelder/machines/<name>`, and the image it was copied from
 in `~/.cache/kelder/images`. While it runs, its console log and one log
 for each attached directory's virtiofsd are in

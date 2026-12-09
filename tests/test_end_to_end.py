@@ -328,22 +328,28 @@ class EndToEnd(unittest.TestCase):
 
     def test_list_shows_each_machine_and_what_a_session_has_attached(self):
         self.make_machine("spare")
+        (self.tmp / "data/kelder/machines/spare/updated").write_text("86400\n")
+        updated = time.strftime("%Y-%m-%d %H:%M", time.localtime(86400)).split()
         rc, out = self.run_sc("self", "list")
         self.assertEqual(rc, 0, out)
         self.assertEqual([line.split() for line in out.splitlines()], [
-            ["NAME", "STATE", "DISK", "ATTACHED"],
-            ["fake", "stopped", "0.0", "GiB", "-"],
-            ["spare", "stopped", "0.0", "GiB", "-"],
+            ["NAME", "STATE", "DISK", "STARTED", "UPDATED", "ATTACHED"],
+            ["fake", "stopped", "0.0", "GiB", "-", "-", "-"],
+            ["spare", "stopped", "0.0", "GiB", "-", *updated, "-"],
         ])
         self.assertEqual(self.calls(), [])   # it only reads what is on disk
 
         release = self.tmp / "release"
         first = self.hold_a_session(release)
         rc, out = self.run_sc("self", "list")
-        self.assertIn(["fake", "running", "0.0", "GiB", f"{self.tmp}/proj"],
-                      [line.split() for line in out.splitlines()])
+        started = time.strftime("%Y-%m-%d", time.localtime())   # this session booted it
+        (row,) = [line.split() for line in out.splitlines() if line.startswith("fake ")]
+        self.assertEqual(row[:5] + row[6:], ["fake", "running", "0.0", "GiB", started, "-", f"{self.tmp}/proj"])
         release.touch()
         self.assertEqual(first.wait(timeout=20), 0)
+        rc, out = self.run_sc("self", "list")   # a stopped machine keeps the time
+        self.assertIn(["fake", "stopped", "0.0", "GiB", *row[4:6], "-", "-"],
+                      [line.split() for line in out.splitlines()])
 
     def test_list_without_machines_says_how_to_make_one(self):
         (self.tmp / "data/kelder/machines/fake/disk.qcow2").unlink()

@@ -9,6 +9,7 @@ Deleting asks first.
 import contextlib
 import shutil
 import sys
+import time
 from collections.abc import Generator
 
 from . import config, machine, qemu, session, settings
@@ -31,14 +32,21 @@ def size(nbytes: int) -> str:
     return f"{nbytes / (1 << 30):.1f} GiB"
 
 
-def listing() -> list[tuple[str, str, str, str]]:
-    """A row for each machine: name, state, the disk's size on the host, attached directories."""
+def when(seconds: int | None) -> str:
+    """A recorded time in local time, or - when there is no record."""
+    return "-" if seconds is None else time.strftime("%Y-%m-%d %H:%M", time.localtime(seconds))
+
+
+def listing() -> list[tuple[str, str, str, str, str, str]]:
+    """A row for each machine: name, state, the disk's size on the host, when
+    it was last started and last updated, attached directories."""
     rows = []
     for name in qemu.names():
         with named(name):
             attached = [d for d in qemu.mounts() if d != settings.GUEST_CLAUDE_STATE]
             rows.append((name, "running" if qemu.running() else "stopped",
-                         size(qemu.disk_usage()), " ".join(attached) or "-"))
+                         size(qemu.disk_usage()), when(qemu.recorded("started")),
+                         when(qemu.recorded("updated")), " ".join(attached) or "-"))
     return rows
 
 
@@ -47,10 +55,10 @@ def show() -> None:
     if not rows:
         print("No machines; 'kelder self setup' creates one.")
         return
-    rows.insert(0, ("NAME", "STATE", "DISK", "ATTACHED"))
-    widths = [max(len(row[i]) for row in rows) for i in range(3)]
+    rows.insert(0, ("NAME", "STATE", "DISK", "STARTED", "UPDATED", "ATTACHED"))
+    widths = [max(len(row[i]) for row in rows) for i in range(5)]
     for row in rows:
-        print("  ".join([*(cell.ljust(width) for cell, width in zip(row, widths, strict=False)), row[3]]))
+        print("  ".join([*(cell.ljust(width) for cell, width in zip(row, widths, strict=False)), row[5]]))
 
 
 @contextlib.contextmanager

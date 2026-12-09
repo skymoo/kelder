@@ -246,6 +246,23 @@ def disk_usage() -> int:
         return 0
 
 
+def record(event: str, when: int | None = None) -> None:
+    """Note in the machine's directory when event (started, updated) last
+    happened: now, unless when says otherwise."""
+    if settings.DRY_RUN:
+        return
+    with contextlib.suppress(OSError):
+        (machine_dir() / event).write_text(f"{int(time.time()) if when is None else when}\n")
+
+
+def recorded(event: str) -> int | None:
+    """When event last happened, in seconds since the epoch; None without a record."""
+    try:
+        return int((machine_dir() / event).read_text())
+    except (OSError, ValueError):
+        return None
+
+
 def qemu_pid() -> int | None:
     """The PID of the machine's QEMU process, or None if it isn't running."""
     try:
@@ -457,6 +474,7 @@ def start(directories: int = 0) -> bool:
         if time.monotonic() > deadline:
             die(f"machine '{settings.VM}' did not answer ssh within {BOOT_TIMEOUT}s. Its console:\n{console_tail()}")
         time.sleep(1)
+    record("started")
     if not mount(os.path.realpath(settings.CLAUDE_STATE), settings.GUEST_CLAUDE_STATE):
         die(f"could not mount Claude's state directory in machine '{settings.VM}'")
     return True

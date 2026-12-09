@@ -49,7 +49,8 @@ Commands (after self):
              while a session is using it
   help       show this help
   list       list the machines: running or stopped, the size of
-             their disks, the directories attached
+             their disks, when they were last started and
+             updated, the directories attached
   setup      create and provision the machine (safe to re-run)
   shell      open a shell in the guest instead of starting Claude,
              with the same directories and environment

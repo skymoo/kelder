@@ -64,6 +64,12 @@ def delete_command() -> str:
     return backend().delete_command()
 
 
+def record(event: str, when: int | None = None) -> None:
+    """Note when event (started, updated) last happened for the machine:
+    now, unless when says otherwise. `kelder self list` shows it."""
+    backend().record(event, when)
+
+
 def attached(d: str) -> bool:
     return backend().attached(d)
 

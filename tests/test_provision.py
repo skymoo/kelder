@@ -181,10 +181,14 @@ class UpdateIfStale(unittest.TestCase):
         self.update_rc = 0
         self.uv_rc = 0
         self.ran = []          # the update steps the guest was asked to run
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.record = Path(tmp.name) / "kelder/machines/fake/updated"   # the host's copy
+        self.record.parent.mkdir(parents=True)
         for patch in (
             mock.patch.multiple(settings, VM="fake", DRY_RUN=False),
             mock.patch.object(provision, "guest", side_effect=self.guest),
-            mock.patch.dict(os.environ),
+            mock.patch.dict(os.environ, {"XDG_DATA_HOME": tmp.name}),
         ):
             patch.start()
             self.addCleanup(patch.stop)
@@ -218,11 +222,13 @@ class UpdateIfStale(unittest.TestCase):
         self.days_ago(6.9)
         self.assertEqual(self.run_it(), "")
         self.assertEqual(self.ran, [])
+        self.assertEqual(self.record.read_text().strip(), self.stamp)   # the host learns the guest's
 
     def test_stale_machine_is_updated(self):
         self.days_ago(9.5)
         self.assertIn("updating machine 'fake' (last updated 9 days ago)...", self.run_it())
         self.assertEqual(self.ran, ["repo", "apt", "uv", "claude", "stamp"])
+        self.assertAlmostEqual(int(self.record.read_text()), time.time(), delta=60)
         self.assertEqual(self.apt_packages, provision.PACKAGES)   # never a project's extras
 
     def test_machine_with_no_record_is_updated(self):

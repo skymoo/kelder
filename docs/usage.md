@@ -50,7 +50,8 @@ own:
   throwaway machine (see
   [Testing the host's QEMU](machine.md#testing-the-hosts-qemu)).
 - `self list`: list the machines, with whether each is running, the size
-  of its disk on the host and the directories attached to it.
+  of its disk on the host, when it was last started and when its packages
+  were last updated, and the directories attached to it.
 - `self stop [NAME]`: stop the machine `NAME`, or the one this project
   uses. For a machine left running by a session that was killed, or one
   that has hung; it is refused while a session is using the machine.
