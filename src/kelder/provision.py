@@ -14,6 +14,7 @@ tools that lists (see mise.py).
   VM=name kelder self setup   machine name
 """
 import base64
+import json
 import os
 import subprocess
 import time
@@ -64,6 +65,10 @@ GUEST_FILES = [
 STAMP = "/var/lib/kelder-updated"
 UPDATE_DAYS = 7
 
+# The weekly update mentions unused container images once they take this
+# many bytes.
+IMAGES_WORTH_A_NOTE = 1 << 30
+
 # Upgrade everything and install the packages given, then remove what
 # would otherwise pile up in the guest: packages nothing needs any more,
 # old kernels among them, and the downloaded package files.
@@ -98,6 +103,32 @@ UPDATE_CLAUDE = """
 export PATH="$HOME/.local/bin:$PATH"
 command -v claude >/dev/null || exit 0
 claude update
+"""
+
+# uv is installed for the session's user, in a directory only sessions have
+# on PATH. A machine without it has no cache to prune.
+PRUNE_UV = """
+export PATH="$HOME/.local/bin:$PATH"
+command -v uv >/dev/null || exit 0
+uv cache prune
+"""
+
+# Claude Code keeps the versions it updated from and has no command that
+# removes them. All go but the one the claude command runs: removed when $1
+# is remove, otherwise listed, each with its size in bytes.
+OLD_CLAUDE = """
+versions=$HOME/.local/share/claude/versions
+current=$(readlink -f "$HOME/.local/bin/claude")
+[[ -f $current && $current == "$versions"/* ]] || exit 0
+for f in "$versions"/*; do
+  if [[ $f == "$current" ]]; then
+    continue
+  elif [[ $1 == remove ]]; then
+    rm -f -- "$f"
+  else
+    echo "$(stat -c %s -- "$f") ${f##*/}"
+  fi
+done
 """
 
 # podman reaches the session user's systemd over D-Bus. The user's bus comes
@@ -152,12 +183,33 @@ def asroot() -> list[str]:
     return [] if guest("id", "-u", capture="out")[1].strip() == "0" else ["sudo"]
 
 
+def unused_images(root: list[str]) -> tuple[list[str], int | None]:
+    """The container images no container uses, and the bytes removing them
+    frees; None if podman didn't say. They are the session user's, or with
+    the prefix that makes a guest command root's, root's."""
+    def asked(*cmd: str) -> str:
+        return guest(*root, "podman", *cmd, "--format", "json", capture="out")[1]
+
+    # Images that share layers do not free the sum of their sizes; podman works it out.
+    try:
+        images = [image for image in json.loads(asked("images")) if not image["Containers"]]
+        names = [(image["Names"] or [image["Id"][:12]])[0] for image in images]
+        if not images:
+            return [], 0
+        return names, next(row["RawReclaimable"] for row in json.loads(asked("system", "df"))
+                           if row["Type"] == "Images")
+    except (ValueError, KeyError, TypeError, StopIteration):
+        return [], None
+
+
 def update_guest(quiet: bool = False, extra: list[str] | None = None) -> tuple[int, str]:
     """Bring the guest up to date and record when.
 
     Adds mise's repository if it is missing, upgrades the packages, installs
     any missing from PACKAGES and extra, installs or
-    updates uv, and updates Claude Code if it is installed. Returns (exit status, output) of the first step to fail,
+    updates uv, and updates Claude Code if it is installed. Then removes the
+    old Claude Code versions and prunes uv's cache, as `self clean` does.
+    Returns (exit status, output) of the first step to fail,
     or (0, "") with the time recorded; the output is only collected when quiet.
     """
     capture = "all" if quiet else None
@@ -167,6 +219,8 @@ def update_guest(quiet: bool = False, extra: list[str] | None = None) -> tuple[i
         [*root, "bash", "-c", APT, "_", *PACKAGES, *(extra or [])],
         ["bash", "-c", UV],   # as the session's user, like Claude Code
         ["bash", "-c", UPDATE_CLAUDE],
+        ["bash", "-c", OLD_CLAUDE, "_", "remove"],
+        ["bash", "-c", PRUNE_UV],
         [*root, "bash", "-c", WRITE_STAMP, "_", STAMP],
     ):
         rc, out = guest(*cmd, capture=capture)
@@ -198,6 +252,13 @@ def update_if_stale() -> None:
     if rc != 0:
         tail = "\n".join(out.splitlines()[-15:])
         note(f"update failed (exit {rc}); starting the session anyway. Its last output:\n{tail}")
+        return
+    # Images are not removed here: someone pulled them, and may still want them.
+    root = asroot()
+    unused = sum(nbytes or 0 for nbytes in (unused_images([])[1], unused_images(root)[1] if root else 0))
+    if unused >= IMAGES_WORTH_A_NOTE:
+        note(f"machine '{settings.VM}' has {unused / (1 << 30):.1f} GiB of container images no container "
+             f"uses; 'kelder self clean {settings.VM}' removes them")
 
 
 def host_checks() -> None:

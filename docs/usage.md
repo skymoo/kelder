@@ -93,7 +93,10 @@ The session that boots the machine also keeps it up to date: if the guest
 was last updated more than a week ago, it upgrades the packages, uv and
 Claude Code before starting Claude (`kelder: updating machine 'kelder'
 ...`), which can take a minute. A failed update is reported and the session
-starts anyway.
+starts anyway. The update also removes old kernels, apt's downloaded
+packages, old Claude Code versions and unused entries in uv's cache. It
+leaves container images alone, and says so when those no container uses
+take 1 GiB or more; `kelder self clean` removes them.
 `kelder self setup` does the same update whenever it runs.
 
 When the last session exits, `kelder` stops the machine, so anything

@@ -154,7 +154,7 @@ class Provision(unittest.TestCase):
         out = self.run_quietly(functools.partial(machines.clean, "fake"))
         self.assertIn("kelder: cleaning machine 'fake'...", out)
         steps = [["podman", "image", "prune", "-a", "-f"], ["apt-get", "clean"],   # the fake guest is root
-                 ["bash", "-c", machines.OLD_CLAUDE, "_", "remove"], ["bash", "-c", machines.PRUNE_UV],
+                 ["bash", "-c", provision.OLD_CLAUDE, "_", "remove"], ["bash", "-c", provision.PRUNE_UV],
                  ["fstrim", "/"]]
         commands = self.guest_commands()
         self.assertEqual([c for c in commands if c in steps], steps)
@@ -171,9 +171,9 @@ class Provision(unittest.TestCase):
             self.assertIn("Cleaning machine 'fake' would free at least 0.0 GiB:", out)
             commands = self.guest_commands()
             for removal in (["podman", "image", "prune", "-a", "-f"], ["apt-get", "clean"], ["fstrim", "/"],
-                            ["bash", "-c", machines.PRUNE_UV], ["bash", "-c", machines.OLD_CLAUDE, "_", "remove"]):
+                            ["bash", "-c", provision.PRUNE_UV], ["bash", "-c", provision.OLD_CLAUDE, "_", "remove"]):
                 self.assertNotIn(removal, commands)
-            self.assertIn(["bash", "-c", machines.OLD_CLAUDE, "_", "list"], commands)
+            self.assertIn(["bash", "-c", provision.OLD_CLAUDE, "_", "list"], commands)
             self.assertFalse(self.machine_running())   # it had to start the machine
             with self.assertRaises(SystemExit):        # the real thing is refused
                 out = self.run_quietly(functools.partial(machines.clean, "fake"))
@@ -189,7 +189,7 @@ class Provision(unittest.TestCase):
                 {"Id": "c" * 64, "Names": ["quay.io/used:1"], "Containers": 1}]),
             ("podman", "system"): json.dumps([{"Type": "Images", "RawReclaimable": 3 << 30},
                                               {"Type": "Containers", "RawReclaimable": 0}]),
-            ("bash", "-c", machines.OLD_CLAUDE, "_", "list"): f"{1 << 30} 2.1.337\n{1 << 29} 2.1.339\n",
+            ("bash", "-c", provision.OLD_CLAUDE, "_", "list"): f"{1 << 30} 2.1.337\n{1 << 29} 2.1.339\n",
             ("id", "-u"): "1000\n",
             ("sudo", "podman", "images"): json.dumps([{"Id": "d" * 64, "Names": ["quay.io/root:1"], "Containers": 0}]),
             ("sudo", "podman", "system"): json.dumps([{"Type": "Images", "RawReclaimable": 1 << 30}]),
@@ -245,7 +245,7 @@ class Provision(unittest.TestCase):
         def old(action):
             for version in ("1.0", "1.1", "1.2"):
                 (versions / version).write_text(version)
-            p = subprocess.run(["bash", "-c", machines.OLD_CLAUDE, "_", action], check=True, text=True,
+            p = subprocess.run(["bash", "-c", provision.OLD_CLAUDE, "_", action], check=True, text=True,
                                stdout=subprocess.PIPE, env={"HOME": str(home), "PATH": "/usr/bin:/bin"})
             return p.stdout, sorted(p.name for p in versions.iterdir())
 
@@ -288,6 +288,7 @@ class UpdateIfStale(unittest.TestCase):
         self.update_rc = 0
         self.uv_rc = 0
         self.ran = []          # the update steps the guest was asked to run
+        self.unused_images = 0   # the bytes of container images no container uses
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.record = Path(tmp.name) / "kelder/machines/fake/updated"   # the host's copy
@@ -304,10 +305,14 @@ class UpdateIfStale(unittest.TestCase):
     def guest(self, *cmd, capture=None):
         if cmd[:2] == ("id", "-u"):
             return 0, "0\n"
+        if cmd[0] == "podman":
+            return 0, json.dumps([{"Id": "a" * 64, "Names": ["quay.io/one:1"], "Containers": 0}] if cmd[1] == "images"
+                                 else [{"Type": "Images", "RawReclaimable": self.unused_images}])
         if cmd[2] == provision.READ_STAMP:
             return (0, self.stamp + "\n") if self.stamp else (1, "")
         step = {mise.ENABLE_REPO: "repo", provision.APT: "apt", provision.UV: "uv",
-                provision.UPDATE_CLAUDE: "claude", provision.WRITE_STAMP: "stamp"}[cmd[2]]
+                provision.UPDATE_CLAUDE: "claude", provision.OLD_CLAUDE: "versions", provision.PRUNE_UV: "cache",
+                provision.WRITE_STAMP: "stamp"}[cmd[2]]
         self.ran.append(step)
         if step == "apt":
             self.apt_packages = list(cmd[4:])
@@ -334,13 +339,22 @@ class UpdateIfStale(unittest.TestCase):
     def test_stale_machine_is_updated(self):
         self.days_ago(9.5)
         self.assertIn("updating machine 'fake' (last updated 9 days ago)...", self.run_it())
-        self.assertEqual(self.ran, ["repo", "apt", "uv", "claude", "stamp"])
+        self.assertEqual(self.ran, ["repo", "apt", "uv", "claude", "versions", "cache", "stamp"])
         self.assertAlmostEqual(int(self.record.read_text()), time.time(), delta=60)
         self.assertEqual(self.apt_packages, provision.PACKAGES)   # never a project's extras
 
+    def test_an_update_mentions_unused_container_images_once_they_are_large(self):
+        self.unused_images = (1 << 30) - 1
+        self.assertNotIn("container images", self.run_it())
+        self.unused_images = 3 << 29
+        self.assertIn("kelder: machine 'fake' has 1.5 GiB of container images no container uses; "
+                      "'kelder self clean fake' removes them", self.run_it())
+        self.update_rc = 100   # a failed update says only that
+        self.assertNotIn("container images", self.run_it())
+
     def test_machine_with_no_record_is_updated(self):
         self.assertIn("(no record of an update)", self.run_it())
-        self.assertEqual(self.ran, ["repo", "apt", "uv", "claude", "stamp"])
+        self.assertEqual(self.ran, ["repo", "apt", "uv", "claude", "versions", "cache", "stamp"])
 
     def test_failed_update_is_reported_and_does_not_stop_the_session(self):
         self.update_rc = 100

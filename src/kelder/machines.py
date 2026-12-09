@@ -9,7 +9,6 @@ meanwhile. Deleting asks first. `self clean -n` only reads, so it runs
 whether or not a session is using the machine.
 """
 import contextlib
-import json
 import shutil
 import sys
 import time
@@ -102,61 +101,15 @@ def stop(name: str) -> None:
             die(f"could not stop machine '{name}'")
 
 
-# uv is installed for the session's user, in a directory only sessions have
-# on PATH. A machine without it has no cache to prune.
-PRUNE_UV = """
-export PATH="$HOME/.local/bin:$PATH"
-command -v uv >/dev/null || exit 0
-uv cache prune
-"""
-
-# Claude Code keeps the versions it updated from and has no command that
-# removes them. All go but the one the claude command runs: removed when $1
-# is remove, otherwise listed, each with its size in bytes.
-OLD_CLAUDE = """
-versions=$HOME/.local/share/claude/versions
-current=$(readlink -f "$HOME/.local/bin/claude")
-[[ -f $current && $current == "$versions"/* ]] || exit 0
-for f in "$versions"/*; do
-  if [[ $f == "$current" ]]; then
-    continue
-  elif [[ $1 == remove ]]; then
-    rm -f -- "$f"
-  else
-    echo "$(stat -c %s -- "$f") ${f##*/}"
-  fi
-done
-"""
-
-
 def guest_usage() -> int | None:
     """The bytes in use on the guest's disk, or None if the guest didn't say."""
     out = machine.guest("df", "--sync", "-B1", "--output=used", "/", capture="out")[1].split()
     return int(out[-1]) if out and out[-1].isdigit() else None
 
 
-def unused_images(root: list[str]) -> tuple[list[str], int | None]:
-    """The container images no container uses, and the bytes removing them
-    frees; None if podman didn't say. They are the session user's, or with
-    the prefix that makes a guest command root's, root's."""
-    def asked(*cmd: str) -> str:
-        return machine.guest(*root, "podman", *cmd, "--format", "json", capture="out")[1]
-
-    # Images that share layers do not free the sum of their sizes; podman works it out.
-    try:
-        images = [image for image in json.loads(asked("images")) if not image["Containers"]]
-        names = [(image["Names"] or [image["Id"][:12]])[0] for image in images]
-        if not images:
-            return [], 0
-        return names, next(row["RawReclaimable"] for row in json.loads(asked("system", "df"))
-                           if row["Type"] == "Images")
-    except (ValueError, KeyError, TypeError, StopIteration):
-        return [], None
-
-
 def old_claude() -> list[tuple[int, str]]:
     """Each Claude Code version a clean removes: its bytes and its name."""
-    out = machine.guest("bash", "-c", OLD_CLAUDE, "_", "list", capture="out")[1]
+    out = machine.guest("bash", "-c", provision.OLD_CLAUDE, "_", "list", capture="out")[1]
     rows = [line.split(maxsplit=1) for line in out.splitlines()]
     return [(int(nbytes), version) for nbytes, version in rows if nbytes.isdigit()]
 
@@ -186,8 +139,8 @@ def remove(name: str) -> bool:
     step freed, and give the space back to the host. False if a step
     failed; the rest still ran."""
     root = provision.asroot()
-    images = unused_images([])[0]
-    root_images = unused_images(root)[0] if root else []
+    images = provision.unused_images([])[0]
+    root_images = provision.unused_images(root)[0] if root else []
     versions = [version for _, version in old_claude()]
     note(f"cleaning machine '{name}'...")
     ok = True
@@ -199,8 +152,8 @@ def remove(name: str) -> bool:
         *([("remove root's unused container images", listed(ROOT_IMAGES, root_images),
             [*root, "podman", "image", "prune", "-a", "-f"])] if root else []),
         ("remove apt's downloaded packages", PACKAGES, [*root, "apt-get", "clean"]),
-        ("remove old Claude Code versions", listed(VERSIONS, versions), ["bash", "-c", OLD_CLAUDE, "_", "remove"]),
-        ("prune uv's cache", CACHE, ["bash", "-c", PRUNE_UV]),
+        ("remove old Claude Code versions", listed(VERSIONS, versions), ["bash", "-c", provision.OLD_CLAUDE, "_", "remove"]),
+        ("prune uv's cache", CACHE, ["bash", "-c", provision.PRUNE_UV]),
         ("give the freed space back to the host", "", [*root, "fstrim", "/"]),
     ):
         rc, out = machine.guest(*cmd, capture="all")
@@ -221,8 +174,8 @@ def plan() -> list[tuple[int | None, str]]:
     where they can't be known, and what they are. uv's cache is left out:
     uv cannot say what a prune would remove."""
     root = provision.asroot()
-    images, reclaimable = unused_images([])
-    root_images, root_reclaimable = unused_images(root) if root else ([], 0)
+    images, reclaimable = provision.unused_images([])
+    root_images, root_reclaimable = provision.unused_images(root) if root else ([], 0)
     apt = machine.guest(*root, "du", "-sb", "/var/cache/apt/archives", capture="out")[1].split()
     old = old_claude()
     return [
