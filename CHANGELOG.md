@@ -2,6 +2,20 @@
 
 All notable changes to kelder are documented in this file.
 
+## 0.0.8 - 2026-12-09
+
+### Added
+
+- Show start, update times in self list
+- Add self clean to free disk space
+- Guest update prunes Claude versions
+- Note user keys .kelder.toml hides
+
+### Fixed
+
+- Return freed guest disk space to host
+- Guest update removes old kernels, debs
+
 ## 0.0.7 - 2026-11-24
 
 Tools from a project's mise config are now installed in the project,
