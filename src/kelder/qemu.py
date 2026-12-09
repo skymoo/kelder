@@ -416,7 +416,8 @@ def qemu_argv(ssh_port: int, directories: int = SLOTS) -> list[str]:
         # virtiofsd reads the guest's memory, so it has to be shared.
         "-object", f"memory-backend-memfd,id=mem,size={mem}M,share=on", "-numa", "node,memdev=mem",
         "-nodefaults", "-display", "none", "-serial", f"file:{r / 'console.log'}", *firmware,
-        "-drive", f"if=virtio,file={d / 'disk.qcow2'},format=qcow2",
+        # Space the guest frees goes back to the host's file.
+        "-drive", f"if=virtio,file={d / 'disk.qcow2'},format=qcow2,discard=unmap",
         "-drive", f"if=virtio,file={d / 'seed.iso'},format=raw,readonly=on",
         "-netdev", f"user,id=n0,hostfwd=tcp:127.0.0.1:{ssh_port}-:22", "-device", "virtio-net-pci,netdev=n0",
         "-device", "virtio-rng-pci", *ports,

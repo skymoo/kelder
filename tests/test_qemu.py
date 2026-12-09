@@ -44,6 +44,7 @@ class Commands(Base):
         self.assertEqual(len(ports), qemu.SLOTS + 1)   # one more for the state directory
         more = [a for a in qemu.qemu_argv(2222, 12) if a.startswith("pcie-root-port,")]
         self.assertEqual(len(more), 13)
+        self.assertIn(f"if=virtio,file={qemu.machine_dir()}/disk.qcow2,format=qcow2,discard=unmap", argv)
         self.assertIn("user,id=n0,hostfwd=tcp:127.0.0.1:2222-:22", argv)
         self.assertIn(f"unix:{qemu.run_dir()}/qmp.sock,server=on,wait=off", argv)
         self.assertNotIn("if=pflash", " ".join(argv))   # no efivars.fd: QEMU's own BIOS
