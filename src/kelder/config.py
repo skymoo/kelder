@@ -28,7 +28,7 @@ import tomllib
 from dataclasses import dataclass, field
 
 from . import settings
-from .settings import die
+from .settings import die, note
 
 NAME = ".kelder.toml"
 KEYS = {"vm", "packages", "memory"}
@@ -88,11 +88,12 @@ def _parse(data: dict, path: str, where: str) -> Config:
     return Config(path, vm, packages, memory)
 
 
-def _user_entry(primary: str) -> Config:
-    """The user's file's entry for the primary directory, if it has one."""
+def _user_entry(primary: str) -> tuple[str, Config]:
+    """The user's file's entry for the primary directory, if it has one, and
+    the name it has there."""
     path = user_file()
     if not os.path.isfile(path):
-        return Config()
+        return "", Config()
     data = _read(path)
     unknown = sorted(set(data) - {"projects"})
     if unknown:
@@ -113,15 +114,23 @@ def _user_entry(primary: str) -> Config:
         directory = os.path.realpath(directory)
         if (primary + "/").startswith(directory.rstrip("/") + "/") and (
                 best is None or len(directory) > len(best[0])):
-            best = (directory, cfg)
-    return best[1] if best else Config()
+            best = (directory, name, cfg)
+    return (best[1], best[2]) if best else ("", Config())
 
 
 def load(primary: str) -> Config:
     """The primary directory's settings: its own file if it has one, otherwise
-    its entry in the user's file; dies if the file read is invalid."""
+    its entry in the user's file; dies if a file is invalid. Says so when
+    the project's file leaves a key of the user's entry unused."""
     primary = os.path.realpath(primary)
     path = os.path.join(primary, NAME)
-    if os.path.isfile(path):
-        return _parse(_read(path), path, path)
-    return _user_entry(primary)
+    name, entry = _user_entry(primary)
+    if not os.path.isfile(path):
+        return entry
+    cfg = _parse(_read(path), path, path)
+    # Nothing is merged, so a machine named only in the entry is not the one used.
+    unused = [key for key in ("vm", "packages", "memory") if getattr(entry, key) and not getattr(cfg, key)]
+    if unused:
+        note(f'{path} replaces projects."{name}" in {entry.path}: '
+             f"{' and '.join(unused)} from there {'is' if len(unused) == 1 else 'are'} not used")
+    return cfg

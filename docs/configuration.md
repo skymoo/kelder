@@ -50,6 +50,7 @@ An entry covers its directory and every directory below it; when several
 match, the longest path is used. The directory is an absolute path or
 starts with `~`. A project's own `.kelder.toml` replaces the entry
 outright, even an empty one: keys are never combined from both files.
+`kelder` says so when that leaves a key of the entry unused.
 
 ## Environment variables
 

@@ -103,9 +103,21 @@ class Load(unittest.TestCase):
             self.assertEqual(config.load(self.proj), config.Config(path, "work"))
 
     def test_project_file_replaces_the_user_entry(self):
-        self.write_user(f'[projects."{self.proj}"]\nvm = "work"\nmemory = "work"\n')
+        user = self.write_user(f'[projects."{self.proj}"]\nvm = "work"\nmemory = "work"\n')
         path = self.write('packages = ["git"]\n')
-        self.assertEqual(config.load(self.proj), config.Config(path, None, ["git"], None))
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            self.assertEqual(config.load(self.proj), config.Config(path, None, ["git"], None))
+        self.assertEqual(err.getvalue(), f'kelder: {path} replaces projects."{self.proj}" in {user}: '
+                                         "vm and memory from there are not used\n")
+
+    def test_project_file_that_sets_the_entrys_keys_replaces_it_quietly(self):
+        self.write_user(f'[projects."{self.proj}"]\nvm = "work"\n[projects."/elsewhere"]\nmemory = "x"\n')
+        path = self.write('vm = "mine"\n')
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            self.assertEqual(config.load(self.proj), config.Config(path, "mine"))
+        self.assertEqual(err.getvalue(), "")
 
     def test_invalid_user_files(self):
         for text, message in (
