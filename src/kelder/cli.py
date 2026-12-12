@@ -297,7 +297,7 @@ def run_claude(primary: str, extra: list[str], claude_args: list[str],
         die(f"machine '{settings.VM}' does not exist; run 'kelder self setup' first")
 
     from . import provision
-    session = Session(dirs, on_boot=provision.update_if_stale)
+    session = Session(dirs, on_boot=provision.on_boot)
     session.attach()
     signal.signal(signal.SIGTERM, _terminate)
     signal.signal(signal.SIGHUP, _terminate)

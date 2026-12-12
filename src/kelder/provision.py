@@ -253,6 +253,32 @@ def update_guest(quiet: bool = False, extra: list[str] | None = None) -> tuple[i
     return 0, ""
 
 
+def sync_guest_files() -> None:
+    """Replace the guest's copies of GUEST_FILES that differ from this kelder's.
+
+    Not part of the weekly update, so NO_UPDATE does not skip it: kelder
+    can be upgraded at any time. A failure is reported and the session
+    goes ahead.
+    """
+    if settings.DRY_RUN:
+        return
+    rc, out = guest(*asroot(), *write_guest_files(), capture="all")
+    if rc != 0:
+        note(f"could not check the helper scripts in machine '{settings.VM}' (exit {rc}); "
+             f"starting the session anyway. Its output:\n{out.strip()}")
+        return
+    for line in out.splitlines():
+        did, _, dest = line.partition(" ")
+        if did in ("Installed", "Updated"):
+            note(f"{did.lower()} {dest} in machine '{settings.VM}'")
+
+
+def on_boot() -> None:
+    """What the session that boots the machine does before it starts Claude."""
+    sync_guest_files()
+    update_if_stale()
+
+
 def update_if_stale() -> None:
     """Update the guest if its last update is over UPDATE_DAYS old or unknown.
 

@@ -328,7 +328,9 @@ class UpdateIfStale(unittest.TestCase):
         self.stamp = ""        # what the guest's stamp file holds
         self.update_rc = 0
         self.uv_rc = 0
-        self.ran = []          # the update steps the guest was asked to run
+        self.files_rc = 0
+        self.files_out = ""    # what the guest says of the helper scripts it wrote
+        self.ran = []        # the update steps the guest was asked to run
         self.unused_images = 0   # the bytes of container images no container uses
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -360,12 +362,14 @@ class UpdateIfStale(unittest.TestCase):
             return self.update_rc, "line one\nE: something broke\n"
         if step == "uv":
             return self.uv_rc, "error: uv could not update\n"
+        if step == "files":
+            return self.files_rc, self.files_out
         return 0, ""
 
-    def run_it(self):
+    def run_it(self, what=provision.update_if_stale):
         err = io.StringIO()
         with contextlib.redirect_stderr(err):
-            provision.update_if_stale()
+            what()
         return err.getvalue()
 
     def days_ago(self, days):
@@ -416,6 +420,27 @@ class UpdateIfStale(unittest.TestCase):
             self.assertEqual(self.run_it(), "")
         with mock.patch.object(settings, "DRY_RUN", True):
             self.assertEqual(self.run_it(), "")
+        self.assertEqual(self.ran, [])
+
+    def test_boot_checks_the_guest_files_even_with_no_update(self):
+        self.days_ago(1)
+        self.files_out = "Updated /usr/local/bin/testvm\n"
+        with mock.patch.dict(os.environ, {"NO_UPDATE": "1"}):
+            err = self.run_it(provision.on_boot)
+        self.assertIn("updated /usr/local/bin/testvm in machine 'fake'", err)
+        self.assertEqual(self.ran, ["files"])
+
+    def test_boot_goes_on_when_the_guest_files_cannot_be_checked(self):
+        self.days_ago(9.5)
+        self.files_rc, self.files_out = 1, "install: cannot create\n"
+        err = self.run_it(provision.on_boot)
+        self.assertIn("could not check the helper scripts in machine 'fake' (exit 1)", err)
+        self.assertIn("install: cannot create", err)
+        self.assertEqual(self.ran[:3], ["files", "repo", "apt"])   # the update is still tried
+
+    def test_boot_in_a_dry_run_checks_nothing(self):
+        with mock.patch.object(settings, "DRY_RUN", True):
+            self.assertEqual(self.run_it(provision.on_boot), "")
         self.assertEqual(self.ran, [])
 
 

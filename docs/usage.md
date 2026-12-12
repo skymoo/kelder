@@ -105,8 +105,9 @@ packages, old Claude Code versions and unused entries in uv's cache. It
 leaves container images alone, and says so when those no container uses
 take 1 GiB or more; `kelder self clean` removes them.
 `kelder self setup` does the same update whenever it runs.
-Every update also copies the installed kelder's `testvm` and `smoketest`
-into the guest, so they follow kelder when it is upgraded.
+Whenever the last update was, and whatever `NO_UPDATE` says, that session
+first copies the installed kelder's `testvm` and `smoketest` into the
+guest if they differ, so they follow kelder as soon as it is upgraded.
 
 When the last session exits, `kelder` stops the machine, so anything
 left running in it (`testvm` VMs, containers) stops too. The next session
