@@ -31,7 +31,7 @@ machines there are, and `kelder self delete <name>` removes one.
 
 After the host's QEMU or virtiofsd has been upgraded, run `kelder self
 smoketest` from a project directory. It creates a throwaway `kelder-test`
-machine (`VM=<name>` picks another name), provisions it as `kelder self
+machine (`KELDER_VM=<name>` picks another name), provisions it as `kelder self
 setup` would, runs the guest's `smoketest` in it with the current directory
 attached, and deletes the machine if everything passed. The guest script
 checks the session user, `sudo`, the ownership of files it creates in the

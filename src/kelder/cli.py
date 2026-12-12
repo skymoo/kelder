@@ -8,7 +8,7 @@ claude. `kelder -- self ...` gives claude a prompt starting with "self".
 Each directory is attached at the same path it has on the host and detached
 when the last session using it exits. Only one set of directories is attached
 at a time, so Claude never sees a project it wasn't given; a second session
-for a different set is refused (a project's .kelder.toml, or VM=<name>, runs it
+for a different set is refused (a project's .kelder.toml, or KELDER_VM=<name>, runs it
 in a separate machine).
 """
 import importlib.metadata
@@ -84,14 +84,15 @@ Tools Debian does not package come from mise: self setup installs
 what a mise.toml in DIR lists (see docs/tools.md).
 
 Environment:
-  VM            machine name; overrides the project file
-                (default: kelder; kelder-test for self smoketest)
-  CLAUDE_STATE  Claude's state directory on the host
-                (default: ~/.local/share/kelder/claude)
-  NO_UPDATE     1 skips the weekly package update when a session
-                boots the machine
-  DRY_RUN       1 prints the machine's commands instead of running
-                them
+  KELDER_VM            machine name; overrides the project file
+                       (default: kelder; kelder-test for self
+                       smoketest)
+  KELDER_CLAUDE_STATE  Claude's state directory on the host
+                       (default: ~/.local/share/kelder/claude)
+  KELDER_NO_UPDATE     1 skips the weekly package update when a
+                       session boots the machine
+  KELDER_DRY_RUN       1 prints the machine's commands instead of
+                       running them
 """
 
 COMMANDS = ("clean", "delete", "help", "list", "setup", "smoketest", "stop", "update", "version")
@@ -216,7 +217,7 @@ def resume_command(dirs: list[str], since: float, default_vm: str = "kelder") ->
     Claude's own hint says `claude --resume ID`, which doesn't work on the
     host. The ID is the name of the newest transcript written since `since`
     in the state directory's folder for the primary directory. default_vm is
-    the machine the primary directory gets when VM isn't set.
+    the machine the primary directory gets when KELDER_VM isn't set.
     """
     projects = Path(settings.CLAUDE_STATE) / "projects"
     # Claude names the folder after the directory with other characters
@@ -239,7 +240,7 @@ def resume_command(dirs: list[str], since: float, default_vm: str = "kelder") ->
     for d in dirs[1:]:
         options += ["-a", d]
     command = ["kelder", *(["self", *options, "--"] if options else []), "--resume", newest[1]]
-    prefix = f"VM={shlex.quote(settings.VM)} " if settings.VM != default_vm else ""
+    prefix = f"KELDER_VM={shlex.quote(settings.VM)} " if settings.VM != default_vm else ""
     return prefix + shlex.join(command)
 
 
@@ -332,15 +333,16 @@ def main(argv: list[str] | None = None) -> None:
     if command == "version":
         print("kelder", importlib.metadata.version("kelder"))
         sys.exit(0)
+    settings.refuse_old_names()
     if command == "smoketest":
         from . import smoketest
         smoketest.run(rest)
         return
     if command != "list":   # which only reads what is on disk
         machine.require()
-    # The project file names the machine unless VM does.
+    # The project file names the machine unless KELDER_VM does.
     cfg = config.load(primary)
-    if cfg.vm and not settings.env("VM", ""):
+    if cfg.vm and not settings.env("KELDER_VM", ""):
         settings.VM = cfg.vm
     if command in ("list", "stop", "clean", "update", "delete"):
         from . import machines

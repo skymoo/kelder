@@ -56,12 +56,16 @@ outright, even an empty one: keys are never combined from both files.
 
 These environment variables set by the host also change how it behaves:
 
-- `VM=<name>`: the machine to use (default `kelder`), overriding
+- `KELDER_VM=<name>`: the machine to use (default `kelder`), overriding
   the project's `.kelder.toml`; also read by `kelder self setup`.
-- `CLAUDE_STATE=<dir>`: where Claude's state lives on the host (default
+- `KELDER_CLAUDE_STATE=<dir>`: where Claude's state lives on the host (default
   `~/.local/share/kelder/claude`).
-- `NO_UPDATE=1`: skip the weekly package update (see
+- `KELDER_NO_UPDATE=1`: skip the weekly package update (see
   [Sessions and the machine](usage.md#sessions-and-the-machine)) for this
   run.
-- `DRY_RUN=1`: print the commands that would start, change and enter the
+- `KELDER_DRY_RUN=1`: print the commands that would start, change and enter the
   machine instead of running them.
+
+Up to 0.0.9 these had no `KELDER_` prefix. While one is set under its old
+name and not its new one, `kelder` stops and says so, instead of running
+with the setting ignored.

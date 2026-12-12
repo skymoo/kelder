@@ -97,7 +97,7 @@ def run(argv: list[str], capture: Capture = None, stdin: int | None = subprocess
     """Run a host command; returns (exit status, captured output).
 
     capture="all" collects stdout and stderr together, "out" collects stdout
-    and leaves stderr on the terminal, "drop" discards stdout. DRY_RUN prints
+    and leaves stderr on the terminal, "drop" discards stdout. KELDER_DRY_RUN prints
     the command and runs nothing.
     """
     if settings.DRY_RUN:

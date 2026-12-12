@@ -5,8 +5,8 @@
 # smoketest: check, from inside the guest, the machine behaviours kelder
 # relies on. `kelder self smoketest` runs it in a throwaway machine; by hand:
 #
-#   VM=kelder-test kelder self setup
-#   VM=kelder-test kelder     then, in that session: smoketest [DIR]
+#   KELDER_VM=kelder-test kelder self setup
+#   KELDER_VM=kelder-test kelder     then, in that session: smoketest [DIR]
 #
 # DIR is an attached host directory (default: the current directory).
 # Each line is PASS or FAIL. Exits non-zero if anything FAILs.

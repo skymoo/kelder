@@ -6,12 +6,12 @@ Run it as `kelder self setup`. Safe to re-run: it updates packages,
 config and testvm on an existing machine. The machine has no project
 mounted; kelder attaches one when it runs. A machine setup had to start
 is stopped again when it is done. Claude's state lives on the
-host in $CLAUDE_STATE, so the machine is disposable. Run from a project
+host in $KELDER_CLAUDE_STATE, so the machine is disposable. Run from a project
 with a .kelder.toml, it sets up that project's machine and installs the
 packages the file lists; from one with a mise config, it installs the
 tools that lists (see mise.py).
 
-  VM=name kelder self setup   machine name
+  KELDER_VM=name kelder self setup   machine name
 """
 import base64
 import json
@@ -256,7 +256,7 @@ def update_guest(quiet: bool = False, extra: list[str] | None = None) -> tuple[i
 def sync_guest_files() -> None:
     """Replace the guest's copies of GUEST_FILES that differ from this kelder's.
 
-    Not part of the weekly update, so NO_UPDATE does not skip it: kelder
+    Not part of the weekly update, so KELDER_NO_UPDATE does not skip it: kelder
     can be upgraded at any time. A failure is reported and the session
     goes ahead.
     """
@@ -282,10 +282,10 @@ def on_boot() -> None:
 def update_if_stale() -> None:
     """Update the guest if its last update is over UPDATE_DAYS old or unknown.
 
-    Called when a session boots the machine. NO_UPDATE=1 skips it; a failed
+    Called when a session boots the machine. KELDER_NO_UPDATE=1 skips it; a failed
     update is reported and the session goes ahead.
     """
-    if os.environ.get("NO_UPDATE") == "1" or settings.DRY_RUN:
+    if os.environ.get("KELDER_NO_UPDATE") == "1" or settings.DRY_RUN:
         return
     stamp = guest("bash", "-c", READ_STAMP, "_", STAMP, capture="out")[1].strip()
     if stamp.isdigit():

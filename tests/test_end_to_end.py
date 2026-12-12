@@ -73,11 +73,11 @@ class EndToEnd(unittest.TestCase):
             "HOME": str(self.tmp / "home"),
             "XDG_RUNTIME_DIR": str(self.tmp / "run"),
             "XDG_DATA_HOME": str(self.tmp / "data"),
-            "VM": "fake",
-            "NO_UPDATE": "1",   # the stand-in would run the update on this machine
+            "KELDER_VM": "fake",
+            "KELDER_NO_UPDATE": "1",   # the stand-in would run the update on this machine
             "QEMU_TRACE": str(self.trace),
             # The guest side runs locally, so its state path is the host one.
-            "CLAUDE_STATE": str(self.tmp / "state"),
+            "KELDER_CLAUDE_STATE": str(self.tmp / "state"),
             "GUEST_CLAUDE_STATE": str(self.tmp / "state"),
             # Must never reach claude.
             "ANTHROPIC_API_KEY": "fake-api-key",
@@ -228,13 +228,21 @@ class EndToEnd(unittest.TestCase):
         self.assertFalse(self.machine_running())
 
     def test_dry_run_prints_the_commands_and_runs_none(self):
-        rc, out = self.run_sc("hello", DRY_RUN="1")
+        rc, out = self.run_sc("hello", KELDER_DRY_RUN="1")
         self.assertEqual(rc, 0, out)
         self.assertEqual(self.calls(), [])
         for command in ("+ qemu-system-x86_64 -name kelder-fake", "/virtiofsd --socket-path=",
                         "+ qmp chardev-add", "+ ssh -i "):
             self.assertIn(command, out)
         self.assertNotIn("argv:", out)
+
+    def test_a_variable_set_under_its_old_name_is_refused(self):
+        rc, out = self.run_sc("hello", DRY_RUN="1")
+        self.assertEqual(rc, 1)
+        self.assertIn("the environment variable DRY_RUN is now KELDER_DRY_RUN", out)
+        self.assertEqual(self.calls(), [])
+        rc, out = self.run_sc("hello", VM="other")   # the new name is set too
+        self.assertEqual(rc, 0, out)
 
     def test_missing_machine(self):
         (self.tmp / "data/kelder/machines/fake/disk.qcow2").unlink()
@@ -246,7 +254,7 @@ class EndToEnd(unittest.TestCase):
     def test_project_file_names_the_machine_unless_vm_is_set(self):
         self.make_machine("mine")
         (self.tmp / "proj/.kelder.toml").write_text('vm = "mine"\n')
-        rc, out = self.run_sc("hello", VM="")
+        rc, out = self.run_sc("hello", KELDER_VM="")
         self.assertEqual(rc, 0, out)
         (qemu,) = self.calls("qemu-system-x86_64")
         self.assertEqual(qemu[qemu.index("-name") + 1], "kelder-mine")

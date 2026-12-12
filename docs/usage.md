@@ -69,7 +69,7 @@ own:
 - `self update [NAME]`: update the machine `NAME`, or the one this
   project uses, now instead of waiting for the weekly update (see
   [Sessions and the machine](#sessions-and-the-machine)): the same
-  steps, whenever the last update was and whatever `NO_UPDATE` says. A
+  steps, whenever the last update was and whatever `KELDER_NO_UPDATE` says. A
   stopped machine is started for it and stopped again; it also runs
   while a session is using the machine.
 - `self delete NAME`: stop the machine `NAME` and delete it, disk and
@@ -93,7 +93,7 @@ last session using it exits,
 removing the empty directory the mount leaves behind in the guest. Only
 one set of directories is attached at a time: a session for a different set is
 refused while another is open, since mounts are visible machine-wide (give
-the project its own machine in `.kelder.toml`, or use `VM=<name>`). A session
+the project its own machine in `.kelder.toml`, or use `KELDER_VM=<name>`). A session
 that crashes leaves its directories attached until the next run cleans them up.
 
 The session that boots the machine also keeps it up to date: if the guest
@@ -105,7 +105,7 @@ packages, old Claude Code versions and unused entries in uv's cache. It
 leaves container images alone, and says so when those no container uses
 take 1 GiB or more; `kelder self clean` removes them.
 `kelder self setup` does the same update whenever it runs.
-Whenever the last update was, and whatever `NO_UPDATE` says, that session
+Whenever the last update was, and whatever `KELDER_NO_UPDATE` says, that session
 first copies the installed kelder's `testvm` and `smoketest` into the
 guest if they differ, so they follow kelder as soon as it is upgraded.
 
@@ -116,7 +116,7 @@ boots it again.
 ## Claude's state
 
 Claude's state (login, settings, history, memory) is kept on the host in
-`~/.local/share/kelder/claude` (override with `CLAUDE_STATE`), mounted at
+`~/.local/share/kelder/claude` (override with `KELDER_CLAUDE_STATE`), mounted at
 `/var/lib/kelder` in the machine, with `CLAUDE_CONFIG_DIR` pointing there.
 The machine itself is disposable: delete it and run `kelder self setup` to
 rebuild, and nothing is lost.

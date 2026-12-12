@@ -46,7 +46,7 @@ class Provision(unittest.TestCase):
         ):
             patch.start()
             self.addCleanup(patch.stop)
-        os.environ.pop("VM", None)
+        os.environ.pop("KELDER_VM", None)
         self.addCleanup(stop_stand_ins, self.tmp)   # whatever a failed test leaves running
 
     def machine_dir(self, name="fake"):
@@ -296,7 +296,7 @@ class Provision(unittest.TestCase):
         self.assertEqual(write(b"two\n"), (f"Updated {dest}\n", b"two\n", "0o755"))
 
     def test_smoketest_refuses_the_main_machine(self):
-        with mock.patch.dict(os.environ, {"VM": "kelder"}), self.assertRaises(SystemExit):
+        with mock.patch.dict(os.environ, {"KELDER_VM": "kelder"}), self.assertRaises(SystemExit):
             self.run_quietly(smoketest.run)
         self.assertFalse(self.trace.exists())
 
@@ -343,7 +343,7 @@ class UpdateIfStale(unittest.TestCase):
         ):
             patch.start()
             self.addCleanup(patch.stop)
-        os.environ.pop("NO_UPDATE", None)
+        os.environ.pop("KELDER_NO_UPDATE", None)
 
     def guest(self, *cmd, capture=None):
         if cmd[:2] == ("id", "-u"):
@@ -416,7 +416,7 @@ class UpdateIfStale(unittest.TestCase):
         self.assertEqual(self.ran, ["repo", "apt", "files", "uv"])
 
     def test_no_update_and_dry_run_skip_it(self):
-        with mock.patch.dict(os.environ, {"NO_UPDATE": "1"}):
+        with mock.patch.dict(os.environ, {"KELDER_NO_UPDATE": "1"}):
             self.assertEqual(self.run_it(), "")
         with mock.patch.object(settings, "DRY_RUN", True):
             self.assertEqual(self.run_it(), "")
@@ -425,7 +425,7 @@ class UpdateIfStale(unittest.TestCase):
     def test_boot_checks_the_guest_files_even_with_no_update(self):
         self.days_ago(1)
         self.files_out = "Updated /usr/local/bin/testvm\n"
-        with mock.patch.dict(os.environ, {"NO_UPDATE": "1"}):
+        with mock.patch.dict(os.environ, {"KELDER_NO_UPDATE": "1"}):
             err = self.run_it(provision.on_boot)
         self.assertIn("updated /usr/local/bin/testvm in machine 'fake'", err)
         self.assertEqual(self.ran, ["files"])

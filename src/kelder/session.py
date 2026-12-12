@@ -19,7 +19,7 @@ from . import machine, settings
 from .settings import die, note
 
 BUSY = ("only one set of directories can be attached at a time "
-        "(set vm in the project's .kelder.toml, or VM=<name>, for another machine)")
+        "(set vm in the project's .kelder.toml, or KELDER_VM=<name>, for another machine)")
 
 
 def state_dir() -> Path:
