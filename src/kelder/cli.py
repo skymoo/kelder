@@ -35,6 +35,7 @@ Usage: kelder [--] [CLAUDE_ARGS...]
        kelder self clean [-n] [NAME]
        kelder self delete NAME
        kelder self stop [NAME]
+       kelder self update [NAME]
 
 Run Claude Code in the guest with DIR (default: the current
 directory) attached at the same path it has on the host. Only arguments
@@ -63,7 +64,10 @@ Commands (after self):
              machine
   stop       stop the machine NAME, or this project's; refused while
              a session is using it
-  version    show kelder's version
+  update     update the machine NAME, or this project's, now: its
+             packages, uv and Claude Code; refused while a session
+             is using it
+  version   show kelder's version
 
 Every other argument is passed to claude unchanged; run
 `kelder --help` for Claude Code's options.
@@ -91,7 +95,7 @@ Environment:
                 them
 """
 
-COMMANDS = ("clean", "delete", "help", "list", "setup", "smoketest", "stop", "version")
+COMMANDS = ("clean", "delete", "help", "list", "setup", "smoketest", "stop", "update", "version")
 
 # What runs in the guest. It gets the primary directory, the state directory,
 # the machine's name, the number of extra directories, the
@@ -339,7 +343,7 @@ def main(argv: list[str] | None = None) -> None:
     cfg = config.load(primary)
     if cfg.vm and not settings.env("VM", ""):
         settings.VM = cfg.vm
-    if command in ("list", "stop", "clean", "delete"):
+    if command in ("list", "stop", "clean", "update", "delete"):
         from . import machines
         machines.run(command, rest)
         return

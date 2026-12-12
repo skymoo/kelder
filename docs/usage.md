@@ -21,6 +21,7 @@ kelder self list
 kelder self setup
 kelder self smoketest
 kelder self stop [NAME]
+kelder self update [NAME]
 kelder self version
 ```
 
@@ -65,6 +66,12 @@ own:
   using the machine. With `-n` it removes nothing and lists what it would
   remove and how much space that frees, which it does even while a
   session is using the machine.
+- `self update [NAME]`: update the machine `NAME`, or the one this
+  project uses, now instead of waiting for the weekly update (see
+  [Sessions and the machine](#sessions-and-the-machine)): the same
+  steps, whenever the last update was and whatever `NO_UPDATE` says. A
+  stopped machine is started for it and stopped again; it is refused
+  while a session is using the machine.
 - `self delete NAME`: stop the machine `NAME` and delete it, disk and
   all, after asking you to confirm. Claude's state is not in the machine,
   so nothing of that is lost. It is refused while a session is using the

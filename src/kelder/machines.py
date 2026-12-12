@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Adam Mercer
-"""Looking after the machines: `kelder self list`, `self stop`, `self clean`
-and `self delete`.
+"""Looking after the machines: `kelder self list`, `self stop`, `self clean`,
+`self update` and `self delete`.
 
-A machine a session is using is never stopped, cleaned or deleted. All three
+A machine a session is using is never stopped, cleaned, updated or deleted. All four
 hold the machine's session lock while they work, so no session starts
 meanwhile. Deleting asks first. `self clean -n` only reads, so it runs
 whether or not a session is using the machine.
@@ -204,6 +204,22 @@ def clean(name: str, dry: bool = False) -> None:
             sys.exit(1)
 
 
+def update(name: str) -> None:
+    """Bring the machine up to date now, however recent its last update.
+    A machine this had to start is stopped again."""
+    with idle(name):
+        booted = machine.start()
+        note(f"updating machine '{name}'...")
+        rc = provision.update_guest()[0]
+        if booted:
+            note(f"stopping machine '{name}'...")
+            if not machine.stop():
+                die(f"could not stop machine '{name}'")
+        if rc != 0:
+            die(f"could not update machine '{name}'")
+        print(f"Updated machine '{name}'.")
+
+
 def delete(name: str) -> None:
     with idle(name):
         state = "running" if qemu.running() else "stopped"
@@ -220,7 +236,8 @@ def delete(name: str) -> None:
 
 
 def run(command: str, args: list[str]) -> None:
-    """Carry out `self list`, `self stop [NAME]`, `self clean [-n] [NAME]` or `self delete NAME`."""
+    """Carry out `self list`, `self stop [NAME]`, `self clean [-n] [NAME]`,
+    `self update [NAME]` or `self delete NAME`."""
     if command == "list":
         if args:
             die("usage: kelder self list")
@@ -235,6 +252,10 @@ def run(command: str, args: list[str]) -> None:
         if len(args) > 1:
             die("usage: kelder self clean [-n] [NAME]")
         clean(args[0] if args else settings.VM, dry)
+    elif command == "update":
+        if len(args) > 1:
+            die("usage: kelder self update [NAME]")
+        update(args[0] if args else settings.VM)
     else:
         if len(args) != 1:
             die("usage: kelder self delete NAME")

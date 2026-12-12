@@ -178,6 +178,25 @@ class Provision(unittest.TestCase):
             with self.assertRaises(SystemExit):        # the real thing is refused
                 out = self.run_quietly(functools.partial(machines.clean, "fake"))
 
+    def test_update_updates_a_stopped_machine_and_stops_it_again(self):
+        self.machine_dir().mkdir(parents=True)
+        (self.machine_dir() / "disk.qcow2").touch()
+        out = self.run_quietly(functools.partial(machines.update, "fake"))
+        self.assertIn("kelder: updating machine 'fake'...", out)
+        commands = self.guest_commands()
+        self.assertIn(["bash", "-c", provision.APT, "_", *provision.PACKAGES], commands)
+        self.assertIn("Updated machine 'fake'.", out)
+        self.assertIn("kelder: stopping machine 'fake'...", out)
+        self.assertEqual(commands[-1][-1], "poweroff")
+        self.assertFalse(self.machine_running())
+
+    def test_update_is_refused_while_a_session_uses_the_machine(self):
+        self.machine_dir().mkdir(parents=True)
+        (self.machine_dir() / "disk.qcow2").touch()
+        with mock.patch.object(session, "used", return_value=["/proj"]), self.assertRaises(SystemExit):
+            self.run_quietly(functools.partial(machines.update, "fake"))
+        self.assertFalse(self.machine_running())
+
     def canned_guest(self):
         """A guest for clean with two unused images, one more of root's,
         apt's packages and two old Claude versions, where `apt-get clean`

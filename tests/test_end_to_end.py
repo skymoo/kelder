@@ -361,7 +361,8 @@ class EndToEnd(unittest.TestCase):
         release = self.tmp / "release"
         first = self.hold_a_session(release)
         for command in (("self", "stop"), ("self", "stop", "fake"), ("self", "clean"),
-                        ("self", "clean", "fake"), ("self", "delete", "fake")):
+                        ("self", "clean", "fake"), ("self", "update"), ("self", "update", "fake"),
+                        ("self", "delete", "fake")):
             rc, out = self.run_sc(*command, cwd="other")
             self.assertEqual(rc, 1, out)
             self.assertIn(f"machine 'fake' is in use: a session has {self.tmp}/proj attached", out)
@@ -411,7 +412,8 @@ class EndToEnd(unittest.TestCase):
         self.assertIn("No machines", out)
 
     def test_stop_and_delete_want_a_machine_that_exists(self):
-        for command in (("self", "stop", "nosuch"), ("self", "clean", "nosuch"), ("self", "delete", "nosuch")):
+        for command in (("self", "stop", "nosuch"), ("self", "clean", "nosuch"), ("self", "update", "nosuch"),
+                        ("self", "delete", "nosuch")):
             rc, out = self.run_sc(*command)
             self.assertEqual(rc, 1, out)
             self.assertIn("machine 'nosuch' does not exist; see 'kelder self list'", out)
@@ -420,6 +422,7 @@ class EndToEnd(unittest.TestCase):
                                (("self", "stop", "a", "b"), "usage: kelder self stop [NAME]"),
                                (("self", "clean", "a", "b"), "usage: kelder self clean [-n] [NAME]"),
                                (("self", "clean", "-n", "a", "b"), "usage: kelder self clean [-n] [NAME]"),
+                               (("self", "update", "a", "b"), "usage: kelder self update [NAME]"),
                                (("self", "list", "a"), "usage: kelder self list")):
             rc, out = self.run_sc(*command)
             self.assertEqual(rc, 1, out)
