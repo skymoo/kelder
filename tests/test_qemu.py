@@ -133,9 +133,9 @@ class Commands(Base):
         self.assertEqual(argv[argv.index("-m") + 1], "2048")
         self.assertIn("memory-backend-memfd,id=mem,size=2048M,share=on", argv)
         ports = [a for a in argv if a.startswith("pcie-root-port,")]
-        self.assertEqual(len(ports), qemu.SLOTS + 1)   # one more for the state directory
+        self.assertEqual(len(ports), qemu.SLOTS + 2)   # two more: the state directory and the base images
         more = [a for a in qemu.qemu_argv(2222, 12) if a.startswith("pcie-root-port,")]
-        self.assertEqual(len(more), 13)
+        self.assertEqual(len(more), 14)
         self.assertIn(f"if=virtio,file={qemu.machine_dir()}/disk.qcow2,format=qcow2,discard=unmap", argv)
         self.assertIn("user,id=n0,hostfwd=tcp:127.0.0.1:2222-:22", argv)
         self.assertIn(f"unix:{qemu.run_dir()}/qmp.sock,server=on,wait=off", argv)
@@ -257,9 +257,10 @@ class Attachments(Base):
         self.guest_rc = 0
         self.busy = 0   # how many times fuser has to run before umount works
         self.guest_calls = []
+        self.read_only = []   # whether each virtiofsd started was to refuse writes
         for patch in (
             mock.patch.object(qemu, "Qmp", return_value=self.qmp),
-            mock.patch.object(qemu, "spawn_virtiofsd", side_effect=lambda source, sock: 4242),
+            mock.patch.object(qemu, "spawn_virtiofsd", side_effect=self.spawn),
             mock.patch.object(qemu, "kill_virtiofsd"),
             mock.patch.object(qemu, "guest", side_effect=self.guest),
             mock.patch.object(qemu.os, "getuid", return_value=1000),
@@ -267,6 +268,10 @@ class Attachments(Base):
         ):
             patch.start()
             self.addCleanup(patch.stop)
+
+    def spawn(self, source, sock, readonly):
+        self.read_only.append(readonly)
+        return 4242
 
     def guest(self, *cmd, capture=None):
         self.guest_calls.append(list(cmd))
@@ -291,6 +296,19 @@ class Attachments(Base):
                          ["sudo", "sh", "-c", 'mkdir -p "$1" && mount -t virtiofs "$0" "$1"', "fs1", "/home/me/b"])
         self.assertTrue(qemu.attached("/home/me/a"))
         self.assertEqual(qemu.mounts()["/home/me/b"], {"slot": 1, "source": "/home/me/b", "pid": 4242})
+
+    def test_a_read_only_mount_tells_virtiofsd_and_the_guest(self):
+        self.assertTrue(qemu.mount("/host/images", settings.GUEST_IMAGES, readonly=True))
+        self.assertEqual(self.read_only, [True])
+        self.assertEqual(self.guest_calls[0], ["sudo", "sh", "-c", 'mkdir -p "$1" && mount -t virtiofs -o ro "$0" "$1"',
+                                               "fs0", settings.GUEST_IMAGES])
+        sock = qemu.run_dir() / "fs0.sock"
+        self.assertEqual(qemu.virtiofsd_argv("/host/images", sock, readonly=True)[1:],
+                         [f"--socket-path={sock}", "--shared-dir=/host/images", "--readonly"])
+        self.assertNotIn("--readonly", qemu.virtiofsd_argv("/home/me/a", sock))
+        qemu.attach("/home/me/a")
+        self.assertEqual(self.read_only, [True, False])
+        self.assertEqual(qemu.attached_directories(), ["/home/me/a"])   # not kelder's own mounts
 
     def test_attaching_again_does_nothing(self):
         qemu.attach("/home/me/a")
@@ -339,6 +357,7 @@ class Attachments(Base):
 
     def test_only_as_many_directories_fit_as_the_machine_has_ports_for(self):
         self.assertTrue(qemu.mount("/host/state", "/var/lib/kelder"))
+        self.assertTrue(qemu.mount("/host/images", settings.GUEST_IMAGES, readonly=True))
         for i in range(qemu.SLOTS):
             self.assertTrue(qemu.attach(f"/home/me/{i}"))
         with mock.patch("sys.stderr"):

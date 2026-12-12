@@ -24,7 +24,9 @@ last started and updated, are in
 `~/.local/share/kelder/machines/<name>`, and the image it was copied from
 in `~/.cache/kelder/images`. Creating a machine downloads that image again
 only when Debian has published a newer one, which replaces it; without a
-network the cached one is used. While it runs, its console log and one log
+network the cached one is used. Every machine has that directory mounted
+read-only at `/var/cache/kelder/images`, where `testvm` finds the image
+without downloading it again. While it runs, its console log and one log
 for each attached directory's virtiofsd are in
 `$XDG_RUNTIME_DIR/kelder/<name>/qemu`. `kelder self list` shows the
 machines there are, and `kelder self delete <name>` removes one.

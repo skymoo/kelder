@@ -28,6 +28,9 @@ CLAUDE_STATE = env(
 )
 # Overridable so the tests can run the guest side locally; nothing else should set it.
 GUEST_CLAUDE_STATE = env("GUEST_CLAUDE_STATE", "/var/lib/kelder")
+# Where the machine sees the host's cache of base images, read-only, so that
+# testvm need not download what the host has. Overridable like the above.
+GUEST_IMAGES = env("GUEST_IMAGES", "/var/cache/kelder/images")
 # KELDER_DRY_RUN=1 prints the commands that would start, change and enter the
 # machine, and runs none.
 DRY_RUN = os.environ.get("KELDER_DRY_RUN") == "1"

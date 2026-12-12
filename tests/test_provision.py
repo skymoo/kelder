@@ -82,9 +82,10 @@ class Provision(unittest.TestCase):
         self.assertEqual(resize[0], "resize")
         (machine,) = self.calls("qemu-system-x86_64")
         ports = [a for a in machine if a.startswith("pcie-root-port,")]
-        self.assertEqual(len(ports), qemu.SLOTS + 1)   # nothing said how many directories
+        self.assertEqual(len(ports), qemu.SLOTS + 2)   # nothing said how many directories
         shared = [a for call in self.calls("virtiofsd") for a in call if a.startswith("--shared-dir=")]
-        self.assertEqual(shared, [f"--shared-dir={self.tmp}/state"])
+        self.assertEqual(shared, [f"--shared-dir={self.tmp}/state",
+                                  f"--shared-dir={self.tmp}/cache/kelder/images"])
         commands = self.guest_commands()
         apt = next(c for c in commands if c[2:3] == [provision.APT])
         self.assertEqual(apt[:2], ["bash", "-c"])   # the fake guest is root: no sudo

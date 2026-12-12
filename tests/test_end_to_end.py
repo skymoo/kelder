@@ -79,6 +79,7 @@ class EndToEnd(unittest.TestCase):
             # The guest side runs locally, so its state path is the host one.
             "KELDER_CLAUDE_STATE": str(self.tmp / "state"),
             "GUEST_CLAUDE_STATE": str(self.tmp / "state"),
+            "GUEST_IMAGES": str(self.tmp / "guest-images"),
             # Must never reach claude.
             "ANTHROPIC_API_KEY": "fake-api-key",
             "ANTHROPIC_AUTH_TOKEN": "fake-bearer",
@@ -168,21 +169,25 @@ class EndToEnd(unittest.TestCase):
         self.assertEqual(rc, 0, out)
         (qemu,) = self.calls("qemu-system-x86_64")
         ports = [a for a in qemu if a.startswith("pcie-root-port,")]
-        self.assertEqual(len(ports), 3)   # the two directories and the state directory
-        shared = [a for call in self.calls("virtiofsd") for a in call if a.startswith("--shared-dir=")]
-        self.assertEqual(shared, [f"--shared-dir={self.tmp}/{d}" for d in ("state", "proj", "extra")])
+        self.assertEqual(len(ports), 4)   # the two directories, the state directory and the base images
+        shared = [call[1:] for call in self.calls("virtiofsd")]
+        self.assertEqual(shared, [[f"--shared-dir={self.tmp}/state"],
+                                  [f"--shared-dir={self.tmp}/home/.cache/kelder/images", "--readonly"],
+                                  [f"--shared-dir={self.tmp}/proj"], [f"--shared-dir={self.tmp}/extra"]])
         qmp = self.calls("qmp")
-        self.assertEqual(qmp[:6], [
+        self.assertEqual(qmp[:8], [
             ["chardev-add", "ch0"], ["device_add", "dev0"],   # the state directory
-            ["chardev-add", "ch1"], ["device_add", "dev1"],
+            ["chardev-add", "ch1"], ["device_add", "dev1"],   # the base images
             ["chardev-add", "ch2"], ["device_add", "dev2"],
+            ["chardev-add", "ch3"], ["device_add", "dev3"],
         ])
         # After claude has exited, in either order.
-        self.assertCountEqual([qmp[6:8], qmp[8:]], [
-            [["device_del", "dev1"], ["chardev-remove", "ch1"]],
+        self.assertCountEqual([qmp[8:10], qmp[10:]], [
             [["device_del", "dev2"], ["chardev-remove", "ch2"]],
+            [["device_del", "dev3"], ["chardev-remove", "ch3"]],
         ])
-        self.assertIn(["-t", "virtiofs", "fs1", f"{self.tmp}/proj"], self.calls("mount"))
+        self.assertIn(["-t", "virtiofs", "-o", "ro", "fs1", f"{self.tmp}/guest-images"], self.calls("mount"))
+        self.assertIn(["-t", "virtiofs", "fs2", f"{self.tmp}/proj"], self.calls("mount"))
         self.assertCountEqual(self.calls("umount"), [[f"{self.tmp}/proj"], [f"{self.tmp}/extra"]])
         # The mount point is removed from the guest once its directory is detached.
         self.assertIn(["-p", "--ignore-fail-on-non-empty", f"{self.tmp}/proj"], self.calls("rmdir"))
@@ -194,7 +199,7 @@ class EndToEnd(unittest.TestCase):
         self.run_sc("hello")
         (qemu,) = self.calls("qemu-system-x86_64")
         ports = [a for a in qemu if a.startswith("pcie-root-port,")]
-        self.assertEqual(len(ports), 2)   # the one directory and the state directory
+        self.assertEqual(len(ports), 3)   # the one directory, the state directory and the base images
         session = [call for call in self.calls("ssh") if "exec claude" in call[-1]]
         self.assertEqual(len(session), 1)
         self.assertNotIn("-t", session[0])   # the tests have no terminal
@@ -219,7 +224,7 @@ class EndToEnd(unittest.TestCase):
         self.assertIn(f"GIT_CONFIG_VALUE_0={self.tmp}/state/gitignore", p.stdout)
         self.assertNotIn("resume with:", p.stdout)
         self.assertNotIn("autoMemoryDirectory", self.guest_commands())
-        self.assertIn(["-t", "virtiofs", "fs1", f"{self.tmp}/extra"], self.calls("mount"))
+        self.assertIn(["-t", "virtiofs", "fs2", f"{self.tmp}/extra"], self.calls("mount"))
         self.assertFalse(self.machine_running())
 
     def test_a_nearly_full_guest_disk_is_noted_at_boot_and_at_exit(self):
@@ -336,12 +341,12 @@ class EndToEnd(unittest.TestCase):
         self.assertEqual(rc, 0, out)
         self.assertIn("argv: hello", out)
         self.assertEqual(len(self.calls("qemu-system-x86_64")), 1)   # the same machine
-        self.assertNotIn(["device_del", "dev1"], self.calls("qmp"))
+        self.assertNotIn(["device_del", "dev2"], self.calls("qmp"))
         self.assertTrue(self.machine_running())
 
         release.touch()
         self.assertEqual(first.wait(timeout=20), 0)
-        self.assertIn(["device_del", "dev1"], self.calls("qmp"))
+        self.assertIn(["device_del", "dev2"], self.calls("qmp"))
         self.assertFalse(self.machine_running())
 
     def test_list_shows_each_machine_and_what_a_session_has_attached(self):

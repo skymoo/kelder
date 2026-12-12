@@ -42,8 +42,9 @@ DISK = "20G"
 MAX_CPUS = 4
 MAX_MEM = 8192   # MiB
 # Ports for attached directories a machine has when nothing says how many it
-# needs, as when setup starts it; the state directory takes one more.
+# needs, as when setup starts it; kelder's own mounts take OWN more.
 SLOTS = 2
+OWN = 2   # the state directory and the base images
 BOOT_TIMEOUT = 300
 GUEST_USER = "kelder"
 # UEFI firmware (code, variables), used when present; otherwise QEMU's own BIOS.
@@ -438,7 +439,7 @@ def qemu_argv(ssh_port: int, directories: int = SLOTS) -> list[str]:
         firmware = ["-drive", f"if=pflash,format=raw,readonly=on,file={OVMF[0]}",
                     "-drive", f"if=pflash,format=raw,file={d / 'efivars.fd'}"]
     ports = []
-    for slot in range(directories + 1):
+    for slot in range(directories + OWN):
         ports += ["-device", f"pcie-root-port,id=rp{slot},bus=pcie.0,chassis={slot + 1}"]
     return [
         "qemu-system-x86_64", "-name", f"kelder-{settings.VM}", "-machine", "q35,accel=kvm", "-cpu", "host",
@@ -508,6 +509,10 @@ def start(directories: int = 0) -> bool:
     record("started")
     if not mount(os.path.realpath(settings.CLAUDE_STATE), settings.GUEST_CLAUDE_STATE):
         die(f"could not mount Claude's state directory in machine '{settings.VM}'")
+    images = image_path().parent
+    images.mkdir(parents=True, exist_ok=True)
+    if not mount(os.path.realpath(images), settings.GUEST_IMAGES, readonly=True):
+        note(f"could not share the base images with machine '{settings.VM}'; testvm will download its own")
     return True
 
 
@@ -588,10 +593,15 @@ def clear_runtime() -> None:
     shutil.rmtree(run_dir(), ignore_errors=True)
 
 
-def spawn_virtiofsd(source: str, sock: Path) -> int | None:
+def virtiofsd_argv(source: str, sock: Path, readonly: bool = False) -> list[str]:
+    return [virtiofsd() or "virtiofsd", f"--socket-path={sock}", f"--shared-dir={source}",
+            *(["--readonly"] if readonly else [])]
+
+
+def spawn_virtiofsd(source: str, sock: Path, readonly: bool = False) -> int | None:
     """Start a virtiofsd that outlives this process; its PID once the socket is there."""
     with open(sock.with_suffix(".log"), "w") as log:
-        p = subprocess.Popen([virtiofsd() or "virtiofsd", f"--socket-path={sock}", f"--shared-dir={source}"],
+        p = subprocess.Popen(virtiofsd_argv(source, sock, readonly),
                              stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True)
     for _ in range(50):
         if sock.exists():
@@ -603,24 +613,26 @@ def spawn_virtiofsd(source: str, sock: Path) -> int | None:
     return None
 
 
-def mount(source: str, target: str) -> bool:
-    """Attach the host directory source to the running machine at target."""
+def mount(source: str, target: str, readonly: bool = False) -> bool:
+    """Attach the host directory source to the running machine at target.
+    With readonly, its virtiofsd refuses the guest's writes, whoever makes them."""
     m = mounts()
     if target in m:
         return True
     taken = {entry["slot"] for entry in m.values()}
-    slot = next((s for s in range(slots() + 1) if s not in taken), None)
+    slot = next((s for s in range(slots() + OWN) if s not in taken), None)
     if slot is None:
         note(f"machine '{settings.VM}' has no free port for {target}")
         return False
     tag = f"fs{slot}"
     sock = run_dir() / f"{tag}.sock"
-    add = [*sudo(), "sh", "-c", 'mkdir -p "$1" && mount -t virtiofs "$0" "$1"', tag, target]
+    add = [*sudo(), "sh", "-c", f'mkdir -p "$1" && mount -t virtiofs{" -o ro" if readonly else ""} "$0" "$1"',
+           tag, target]
     if settings.DRY_RUN:
-        run([virtiofsd() or "virtiofsd", f"--socket-path={sock}", f"--shared-dir={source}"])
+        run(virtiofsd_argv(source, sock, readonly))
         print(f"+ qmp chardev-add ch{slot}; device_add vhost-user-fs-pci tag={tag}", file=sys.stderr)
         return guest(*add)[0] == 0
-    pid = spawn_virtiofsd(source, sock)
+    pid = spawn_virtiofsd(source, sock, readonly)
     if pid is None:
         note(f"virtiofsd did not start for {source}; see {sock.with_suffix('.log')}")
         return False
@@ -666,11 +678,16 @@ def attached(d: str) -> bool:
     return d in mounts()
 
 
+def attached_directories() -> list[str]:
+    """What sessions have attached: the mounts that are not kelder's own."""
+    return [target for target in mounts() if target not in (settings.GUEST_CLAUDE_STATE, settings.GUEST_IMAGES)]
+
+
 def make_room(directories: int) -> bool:
     """Make sure that many more directories can be attached, restarting the
     machine with more ports if it has too few free. Only for when no
     session has a directory attached: a restart ends whatever runs in it."""
-    used = len([target for target in mounts() if target != settings.GUEST_CLAUDE_STATE])
+    used = len(attached_directories())
     if used + directories <= slots():
         return True
     if settings.DRY_RUN:

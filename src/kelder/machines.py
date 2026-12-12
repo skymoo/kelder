@@ -46,7 +46,7 @@ def listing() -> list[tuple[str, str, str, str, str, str]]:
     rows = []
     for name in qemu.names():
         with named(name):
-            attached = [d for d in qemu.mounts() if d != settings.GUEST_CLAUDE_STATE]
+            attached = qemu.attached_directories()
             rows.append((name, "running" if qemu.running() else "stopped",
                          size(qemu.disk_usage()), when(qemu.recorded("started")),
                          when(qemu.recorded("updated")), " ".join(attached) or "-"))

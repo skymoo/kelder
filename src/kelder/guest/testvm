@@ -44,6 +44,8 @@ IMAGES = {
 DEFAULT_IMAGE = "debian-13"
 HOME = Path.home()
 CACHE = Path(os.environ.get("TESTVM_CACHE", HOME / ".cache/testvm"))
+# Base images the host already has, which kelder mounts here read-only.
+SHARED = Path(os.environ.get("TESTVM_SHARED", "/var/cache/kelder/images"))
 STATE = Path(os.environ.get("TESTVM_STATE", HOME / ".local/state/testvm"))
 KEY = CACHE / "id_ed25519"
 SSH_OPTS = ["-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null",
@@ -81,8 +83,10 @@ def pull(name, refresh=False):
     # Lock so parallel runs don't download the same image twice.
     with open(dest.with_suffix(".lock"), "w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        if dest.exists() and not refresh:
-            return dest
+        if not refresh:
+            for have in (SHARED / dest.name, dest):   # the host's is kept current
+                if have.exists():
+                    return have
         url, sums_name, algo = IMAGES[name]
         base, fname = url.rsplit("/", 1)
         with urllib.request.urlopen(f"{base}/{sums_name}", timeout=30) as r:
@@ -315,8 +319,9 @@ def cmd_ls(a):
 
 def cmd_images(a):
     for name in IMAGES:
-        p = image_path(name)
-        size = f"{p.stat().st_size >> 20} MiB cached" if p.exists() else "not downloaded"
+        p, shared = image_path(name), SHARED / f"{name}.qcow2"
+        size = (f"{shared.stat().st_size >> 20} MiB shared by the host" if shared.exists()
+                else f"{p.stat().st_size >> 20} MiB cached" if p.exists() else "not downloaded")
         print(f"{name:14} {size}{'  (default)' if name == DEFAULT_IMAGE else ''}")
 
 
