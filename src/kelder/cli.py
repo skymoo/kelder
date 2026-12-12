@@ -316,6 +316,8 @@ def run_claude(primary: str, extra: list[str], claude_args: list[str],
             return machine.session(tty, cmd)
         started = time.time() - 2   # allow for coarse file timestamps
         rc = machine.session(tty, cmd)
+        # Again, where it stays on the terminal: Claude's window hid the one at boot.
+        provision.note_low_disk()
         if tty and not shell:
             resume = resume_command(dirs, started, cfg.vm or "kelder")
             if resume:

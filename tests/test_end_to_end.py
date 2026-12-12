@@ -222,6 +222,16 @@ class EndToEnd(unittest.TestCase):
         self.assertIn(["-t", "virtiofs", "fs1", f"{self.tmp}/extra"], self.calls("mount"))
         self.assertFalse(self.machine_running())
 
+    def test_a_nearly_full_guest_disk_is_noted_at_boot_and_at_exit(self):
+        (self.tmp / "bin/df").write_text("#!/bin/sh\necho 'Avail 1B-blocks'\necho '1610612736 21474836480'\n")
+        (self.tmp / "bin/df").chmod(0o755)
+        rc, out = self.run_sc("hello")
+        self.assertEqual(rc, 0, out)
+        low = "kelder: machine 'fake' has 1.5 GiB free of 20.0 GiB; 'kelder self clean fake' frees space\n"
+        before, _, after = out.partition("argv: hello")
+        self.assertIn(low, before)
+        self.assertIn(low, after)
+
     def test_exit_status_is_claudes(self):
         (self.tmp / "bin/claude").write_text("#!/bin/sh\nexit 7\n")
         self.assertEqual(self.run_sc("hello")[0], 7)

@@ -330,6 +330,7 @@ class UpdateIfStale(unittest.TestCase):
         self.uv_rc = 0
         self.files_rc = 0
         self.files_out = ""    # what the guest says of the helper scripts it wrote
+        self.disk = (16 << 30, 20 << 30)   # the bytes free on the guest's disk, and its size
         self.ran = []        # the update steps the guest was asked to run
         self.unused_images = 0   # the bytes of container images no container uses
         tmp = tempfile.TemporaryDirectory()
@@ -351,6 +352,8 @@ class UpdateIfStale(unittest.TestCase):
         if cmd[0] == "podman":
             return 0, json.dumps([{"Id": "a" * 64, "Names": ["quay.io/one:1"], "Containers": 0}] if cmd[1] == "images"
                                  else [{"Type": "Images", "RawReclaimable": self.unused_images}])
+        if cmd[0] == "df":
+            return (0, "      Avail   1B-blocks\n{} {}\n".format(*self.disk)) if self.disk else (1, "")
         if cmd[2] == provision.READ_STAMP:
             return (0, self.stamp + "\n") if self.stamp else (1, "")
         step = {mise.ENABLE_REPO: "repo", provision.APT: "apt", provision.UV: "uv",
@@ -437,6 +440,16 @@ class UpdateIfStale(unittest.TestCase):
         self.assertIn("could not check the helper scripts in machine 'fake' (exit 1)", err)
         self.assertIn("install: cannot create", err)
         self.assertEqual(self.ran[:3], ["files", "repo", "apt"])   # the update is still tried
+
+    def test_boot_says_when_the_guest_disk_is_nearly_full(self):
+        self.days_ago(1)
+        self.assertEqual(self.run_it(provision.on_boot), "")   # 16 GiB free of 20
+        self.disk = (3 << 29, 20 << 30)
+        with mock.patch.dict(os.environ, {"KELDER_NO_UPDATE": "1"}):
+            err = self.run_it(provision.on_boot)
+        self.assertIn("machine 'fake' has 1.5 GiB free of 20.0 GiB; 'kelder self clean fake' frees space", err)
+        self.disk = None   # the guest gave no figures
+        self.assertEqual(self.run_it(provision.on_boot), "")
 
     def test_boot_in_a_dry_run_checks_nothing(self):
         with mock.patch.object(settings, "DRY_RUN", True):

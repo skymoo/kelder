@@ -108,6 +108,8 @@ take 1 GiB or more; `kelder self clean` removes them.
 Whenever the last update was, and whatever `KELDER_NO_UPDATE` says, that session
 first copies the installed kelder's `testvm` and `smoketest` into the
 guest if they differ, so they follow kelder as soon as it is upgraded.
+It also says so when less than a tenth of the machine's disk is free, and
+every session says so again as it ends, where Claude's window does not hide it.
 
 When the last session exits, `kelder` stops the machine, so anything
 left running in it (`testvm` VMs, containers) stops too. The next session

@@ -69,6 +69,10 @@ UPDATE_DAYS = 7
 # many bytes.
 IMAGES_WORTH_A_NOTE = 1 << 30
 
+# A session says so when less than this share of the guest's disk is free:
+# the one that boots the machine before it starts, and each as it ends.
+LOW_DISK = 0.10
+
 # Upgrade everything and install the packages given, then remove what
 # would otherwise pile up in the guest: packages nothing needs any more,
 # old kernels among them, and the downloaded package files.
@@ -277,6 +281,20 @@ def on_boot() -> None:
     """What the session that boots the machine does before it starts Claude."""
     sync_guest_files()
     update_if_stale()
+    note_low_disk()   # last, so it counts what an update removed
+
+
+def note_low_disk() -> None:
+    """Say so when the guest's disk is nearly full; nothing if the guest gave no figures."""
+    if settings.DRY_RUN:
+        return
+    out = guest("df", "-B1", "--output=avail,size", "/", capture="out")[1].split()
+    if len(out) < 2 or not (out[-2].isdigit() and out[-1].isdigit()):
+        return
+    avail, total = int(out[-2]), int(out[-1])
+    if avail < total * LOW_DISK:
+        note(f"machine '{settings.VM}' has {avail / (1 << 30):.1f} GiB free of {total / (1 << 30):.1f} GiB; "
+             f"'kelder self clean {settings.VM}' frees space")
 
 
 def update_if_stale() -> None:
