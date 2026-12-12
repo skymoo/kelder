@@ -278,20 +278,46 @@ def running() -> bool:
     return qemu_pid() is not None
 
 
-def pull() -> Path:
-    """Download the base image unless it is cached; returns its path."""
-    dest = image_path()
-    if dest.exists():
-        return dest
-    dest.parent.mkdir(parents=True, exist_ok=True)
+def listed_sum() -> str:
+    """The checksum Debian lists for the base image now."""
     base, name = IMAGE_URL.rsplit("/", 1)
+    with urllib.request.urlopen(f"{base}/{IMAGE_SUMS}", timeout=30) as r:
+        sums = r.read().decode()
+    want = next((ln.split()[0] for ln in sums.splitlines()
+                 if ln.split() and ln.split()[-1].lstrip("*") == name), None)
+    if not want:
+        die(f"{name} is not listed in {base}/{IMAGE_SUMS}")
+    return want
+
+
+def file_sum(path: Path) -> str:
+    digest = hashlib.sha512()
+    with open(path, "rb") as f:
+        while chunk := f.read(1 << 20):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def pull() -> Path:
+    """Download the base image unless the cached one is Debian's current
+    one; returns its path.
+
+    The cached image's checksum is kept beside it, so telling takes one
+    small request. A newer image replaces the cached one. When Debian
+    cannot be reached, the cached image is used as it is.
+    """
+    dest = image_path()
+    record = dest.with_suffix(".sha512")
+    name = IMAGE_URL.rsplit("/", 1)[1]
     try:
-        with urllib.request.urlopen(f"{base}/{IMAGE_SUMS}", timeout=30) as r:
-            sums = r.read().decode()
-        want = next((ln.split()[0] for ln in sums.splitlines()
-                     if ln.split() and ln.split()[-1].lstrip("*") == name), None)
-        if not want:
-            die(f"{name} is not listed in {base}/{IMAGE_SUMS}")
+        want = listed_sum()
+        if dest.exists():
+            if not record.exists():   # cached before its checksum was kept
+                record.write_text(file_sum(dest) + "\n")
+            if record.read_text().strip() == want:
+                return dest
+            print("Debian has a newer base image than the cached one.")
+        dest.parent.mkdir(parents=True, exist_ok=True)
         tmp = dest.with_suffix(f".part{os.getpid()}")
         digest, done, shown = hashlib.sha512(), 0, -1
         print(f"Downloading {IMAGE_URL}...")
@@ -305,12 +331,16 @@ def pull() -> Path:
                 if tenth > shown:
                     shown = tenth
                     print(f"  {tenth * 10}% of {total >> 20} MiB")
+        if digest.hexdigest() != want:
+            tmp.unlink()
+            die(f"checksum mismatch for {name}; download discarded")
+        record.unlink(missing_ok=True)   # never beside an image it does not describe
+        os.replace(tmp, dest)
+        record.write_text(want + "\n")
     except OSError as e:
-        die(f"could not download {IMAGE_URL}: {e}")
-    if digest.hexdigest() != want:
-        tmp.unlink()
-        die(f"checksum mismatch for {name}; download discarded")
-    os.replace(tmp, dest)
+        if not dest.exists():
+            die(f"could not download {IMAGE_URL}: {e}")
+        note(f"could not get Debian's current base image ({e}); using the cached one")
     return dest
 
 

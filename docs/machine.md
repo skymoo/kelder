@@ -22,7 +22,9 @@ attached directories and sessions go over ssh to a port on localhost.
 The machine's disk, ssh key and cloud-init seed, and the times it was
 last started and updated, are in
 `~/.local/share/kelder/machines/<name>`, and the image it was copied from
-in `~/.cache/kelder/images`. While it runs, its console log and one log
+in `~/.cache/kelder/images`. Creating a machine downloads that image again
+only when Debian has published a newer one, which replaces it; without a
+network the cached one is used. While it runs, its console log and one log
 for each attached directory's virtiofsd are in
 `$XDG_RUNTIME_DIR/kelder/<name>/qemu`. `kelder self list` shows the
 machines there are, and `kelder self delete <name>` removes one.

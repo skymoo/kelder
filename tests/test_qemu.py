@@ -2,6 +2,9 @@
 # Copyright (C) 2026 Adam Mercer
 """The QEMU backend without QEMU: the commands it builds, its QMP client
 against a stand-in server, and the bookkeeping of attached directories."""
+import contextlib
+import hashlib
+import io
 import json
 import os
 import socket
@@ -12,6 +15,20 @@ from pathlib import Path
 from unittest import mock
 
 from kelder import qemu, settings
+
+NAME = qemu.IMAGE_URL.rsplit("/", 1)[1]
+
+
+def sha512(data):
+    return hashlib.sha512(data).hexdigest()
+
+
+class Response(io.BytesIO):
+    """What urlopen returns, as far as pull reads it."""
+
+    def __init__(self, body):
+        super().__init__(body)
+        self.headers = {"Content-Length": str(len(body))}
 
 
 class Base(unittest.TestCase):
@@ -32,6 +49,81 @@ class Base(unittest.TestCase):
     def make_machine(self):
         qemu.machine_dir().mkdir(parents=True)
         (qemu.machine_dir() / "disk.qcow2").touch()
+
+
+class Pull(Base):
+    """The base image's cache, with Debian replaced by canned answers."""
+
+    def setUp(self):
+        super().setUp()
+        self.debian = b"the current image"   # what Debian serves; None when it cannot be reached
+        self.fetched = []
+        patch = mock.patch.object(qemu.urllib.request, "urlopen", side_effect=self.urlopen)
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.image = qemu.image_path()
+        self.record = self.image.with_suffix(".sha512")
+
+    def urlopen(self, url, timeout):
+        if self.debian is None:
+            raise OSError("no network")
+        name = url.rsplit("/", 1)[1]
+        self.fetched.append(name)
+        body = f"{sha512(self.debian)}  {NAME}\n".encode() if name == qemu.IMAGE_SUMS else self.debian
+        return Response(body)
+
+    def pull(self):
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            self.assertEqual(qemu.pull(), self.image)
+        return out.getvalue() + err.getvalue()
+
+    def cache(self, content, record=True):
+        self.image.parent.mkdir(parents=True)
+        self.image.write_bytes(content)
+        if record:
+            self.record.write_text(sha512(content) + "\n")
+
+    def test_with_no_cache_the_image_is_downloaded_and_its_checksum_kept(self):
+        self.assertIn("Downloading", self.pull())
+        self.assertEqual(self.image.read_bytes(), self.debian)
+        self.assertEqual(self.record.read_text().strip(), sha512(self.debian))
+
+    def test_a_current_cached_image_is_not_downloaded_again(self):
+        self.cache(self.debian)
+        self.assertEqual(self.pull(), "")
+        self.assertEqual(self.fetched, [qemu.IMAGE_SUMS])
+
+    def test_a_newer_image_replaces_the_cached_one(self):
+        self.cache(b"an older image")
+        self.assertIn("Debian has a newer base image than the cached one.", self.pull())
+        self.assertEqual(self.image.read_bytes(), self.debian)
+        self.assertEqual(self.record.read_text().strip(), sha512(self.debian))
+        self.assertEqual(sorted(p.name for p in self.image.parent.iterdir()), ["debian-13.qcow2", "debian-13.sha512"])
+
+    def test_an_image_cached_without_its_checksum_is_hashed_once(self):
+        self.cache(self.debian, record=False)
+        self.assertEqual(self.pull(), "")
+        self.assertEqual(self.record.read_text().strip(), sha512(self.debian))
+        self.assertEqual(self.fetched, [qemu.IMAGE_SUMS])
+
+    def test_without_a_network_the_cached_image_is_used(self):
+        self.cache(b"an older image")
+        self.debian = None
+        self.assertIn("could not get Debian's current base image (no network); using the cached one", self.pull())
+        self.assertEqual(self.image.read_bytes(), b"an older image")
+
+    def test_without_a_network_or_a_cached_image_it_stops(self):
+        self.debian = None
+        with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+            qemu.pull()
+
+    def test_a_download_that_does_not_match_its_checksum_is_discarded(self):
+        self.cache(b"an older image")
+        with mock.patch.object(qemu, "listed_sum", return_value="0" * 128), self.assertRaises(SystemExit):
+            self.pull()
+        self.assertEqual(self.image.read_bytes(), b"an older image")
+        self.assertEqual(self.record.read_text().strip(), sha512(b"an older image"))
 
 
 class Commands(Base):
