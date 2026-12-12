@@ -361,8 +361,7 @@ class EndToEnd(unittest.TestCase):
         release = self.tmp / "release"
         first = self.hold_a_session(release)
         for command in (("self", "stop"), ("self", "stop", "fake"), ("self", "clean"),
-                        ("self", "clean", "fake"), ("self", "update"), ("self", "update", "fake"),
-                        ("self", "delete", "fake")):
+                        ("self", "clean", "fake"), ("self", "delete", "fake")):
             rc, out = self.run_sc(*command, cwd="other")
             self.assertEqual(rc, 1, out)
             self.assertIn(f"machine 'fake' is in use: a session has {self.tmp}/proj attached", out)

@@ -3,10 +3,11 @@
 """Looking after the machines: `kelder self list`, `self stop`, `self clean`,
 `self update` and `self delete`.
 
-A machine a session is using is never stopped, cleaned, updated or deleted. All four
-hold the machine's session lock while they work, so no session starts
-meanwhile. Deleting asks first. `self clean -n` only reads, so it runs
-whether or not a session is using the machine.
+A machine a session is using is never stopped, cleaned or deleted. Those three
+and `self update` hold the machine's session lock while they work, so no
+session starts or leaves meanwhile. Deleting asks first. `self clean -n` only
+reads, and `self update` does what `self setup` already does to a machine in
+use, so both run whether or not a session is using the machine.
 """
 import contextlib
 import shutil
@@ -205,9 +206,10 @@ def clean(name: str, dry: bool = False) -> None:
 
 
 def update(name: str) -> None:
-    """Bring the machine up to date now, however recent its last update.
-    A machine this had to start is stopped again."""
-    with idle(name):
+    """Bring the machine up to date now, however recent its last update,
+    whether or not a session is using it. A machine this had to start is
+    stopped again."""
+    with existing(name):
         booted = machine.start()
         note(f"updating machine '{name}'...")
         rc = provision.update_guest()[0]

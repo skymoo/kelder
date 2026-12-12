@@ -190,12 +190,16 @@ class Provision(unittest.TestCase):
         self.assertEqual(commands[-1][-1], "poweroff")
         self.assertFalse(self.machine_running())
 
-    def test_update_is_refused_while_a_session_uses_the_machine(self):
+    def test_update_runs_while_a_session_uses_the_machine_and_leaves_it_running(self):
         self.machine_dir().mkdir(parents=True)
         (self.machine_dir() / "disk.qcow2").touch()
-        with mock.patch.object(session, "used", return_value=["/proj"]), self.assertRaises(SystemExit):
-            self.run_quietly(functools.partial(machines.update, "fake"))
-        self.assertFalse(self.machine_running())
+        self.run_quietly(qemu.start)
+        with mock.patch.object(session, "used", return_value=["/proj"]):
+            out = self.run_quietly(functools.partial(machines.update, "fake"))
+        self.assertIn(["bash", "-c", provision.APT, "_", *provision.PACKAGES], self.guest_commands())
+        self.assertIn("Updated machine 'fake'.", out)
+        self.assertNotIn("stopping machine", out)
+        self.assertTrue(self.machine_running())
 
     def canned_guest(self):
         """A guest for clean with two unused images, one more of root's,

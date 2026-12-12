@@ -70,7 +70,7 @@ own:
   project uses, now instead of waiting for the weekly update (see
   [Sessions and the machine](#sessions-and-the-machine)): the same
   steps, whenever the last update was and whatever `NO_UPDATE` says. A
-  stopped machine is started for it and stopped again; it is refused
+  stopped machine is started for it and stopped again; it also runs
   while a session is using the machine.
 - `self delete NAME`: stop the machine `NAME` and delete it, disk and
   all, after asking you to confirm. Claude's state is not in the machine,
