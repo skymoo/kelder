@@ -115,7 +115,7 @@ uv cache prune
 
 # Claude Code keeps the versions it updated from and has no command that
 # removes them. All go but the one the claude command runs: removed when $1
-# is remove, otherwise listed, each with its size in bytes.
+# is remove, and named as they go, otherwise listed, each with its size in bytes.
 OLD_CLAUDE = """
 versions=$HOME/.local/share/claude/versions
 current=$(readlink -f "$HOME/.local/bin/claude")
@@ -124,7 +124,7 @@ for f in "$versions"/*; do
   if [[ $f == "$current" ]]; then
     continue
   elif [[ $1 == remove ]]; then
-    rm -f -- "$f"
+    rm -f -- "$f" && echo "Removed old Claude Code version ${f##*/}"
   else
     echo "$(stat -c %s -- "$f") ${f##*/}"
   fi

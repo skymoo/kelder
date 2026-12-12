@@ -271,7 +271,8 @@ class Provision(unittest.TestCase):
         self.assertEqual(old("remove"), ("", ["1.0", "1.1", "1.2"]))   # no claude command: nothing to go by
         (home / ".local/bin/claude").symlink_to(versions / "1.1")
         self.assertEqual(old("list"), ("3 1.0\n3 1.2\n", ["1.0", "1.1", "1.2"]))
-        self.assertEqual(old("remove"), ("", ["1.1"]))
+        removed = "Removed old Claude Code version 1.0\nRemoved old Claude Code version 1.2\n"
+        self.assertEqual(old("remove"), (removed, ["1.1"]))
 
     def test_smoketest_refuses_the_main_machine(self):
         with mock.patch.dict(os.environ, {"VM": "kelder"}), self.assertRaises(SystemExit):
