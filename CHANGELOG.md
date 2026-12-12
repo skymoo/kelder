@@ -2,6 +2,13 @@
 
 All notable changes to kelder are documented in this file.
 
+## 0.0.9 - 2026-12-12
+
+### Added
+
+- Add self update to update a machine
+- Guest update names the Claude versions it removes
+
 ## 0.0.8 - 2026-12-09
 
 ### Added
