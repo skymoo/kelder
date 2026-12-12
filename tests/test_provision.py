@@ -2,6 +2,7 @@
 # Copyright (C) 2026 Adam Mercer
 """`self setup` and `self smoketest` against tests/fake_qemu.py, which
 records the calls and runs nothing in a guest."""
+import base64
 import contextlib
 import functools
 import io
@@ -96,8 +97,8 @@ class Provision(unittest.TestCase):
         self.assertIn(["bash", "-c", provision.WRITE_STAMP, "_", provision.STAMP], commands)
         self.assertLess(commands.index(["bash", "-c", provision.UV]),
                         commands.index(["bash", "-c", provision.WRITE_STAMP, "_", provision.STAMP]))
-        written = {c[5]: c[6] for c in commands if c[2:3] == [provision.WRITE_FILE]}
-        self.assertEqual(written, {
+        (write,) = (c for c in commands if c[2:3] == [provision.WRITE_FILES])
+        self.assertEqual(dict(zip(write[5::3], write[6::3], strict=True)), {
             "/usr/local/bin/testvm": "755",
             "/usr/local/bin/smoketest": "755",
         })
@@ -185,6 +186,7 @@ class Provision(unittest.TestCase):
         self.assertIn("kelder: updating machine 'fake'...", out)
         commands = self.guest_commands()
         self.assertIn(["bash", "-c", provision.APT, "_", *provision.PACKAGES], commands)
+        self.assertIn(provision.WRITE_FILES, [c[2] for c in commands if len(c) > 2])
         self.assertIn("Updated machine 'fake'.", out)
         self.assertIn("kelder: stopping machine 'fake'...", out)
         self.assertEqual(commands[-1][-1], "poweroff")
@@ -278,6 +280,21 @@ class Provision(unittest.TestCase):
         removed = "Removed old Claude Code version 1.0\nRemoved old Claude Code version 1.2\n"
         self.assertEqual(old("remove"), (removed, ["1.1"]))
 
+    def test_guest_files_are_written_and_named_only_when_they_change(self):
+        dest = self.tmp / "guest/bin/tool"
+
+        def write(content):
+            data = base64.b64encode(content).decode()
+            p = subprocess.run(["bash", "-c", provision.WRITE_FILES, "_", data, str(dest), "755"],
+                               check=True, text=True, stdout=subprocess.PIPE)
+            return p.stdout, dest.read_bytes(), oct(dest.stat().st_mode & 0o777)
+
+        self.assertEqual(write(b"one\n"), (f"Installed {dest}\n", b"one\n", "0o755"))
+        self.assertEqual(write(b"one\n"), ("", b"one\n", "0o755"))
+        self.assertEqual(write(b"two\n"), (f"Updated {dest}\n", b"two\n", "0o755"))
+        dest.chmod(0o644)   # the content is right, the mode is not
+        self.assertEqual(write(b"two\n"), (f"Updated {dest}\n", b"two\n", "0o755"))
+
     def test_smoketest_refuses_the_main_machine(self):
         with mock.patch.dict(os.environ, {"VM": "kelder"}), self.assertRaises(SystemExit):
             self.run_quietly(smoketest.run)
@@ -336,7 +353,7 @@ class UpdateIfStale(unittest.TestCase):
             return (0, self.stamp + "\n") if self.stamp else (1, "")
         step = {mise.ENABLE_REPO: "repo", provision.APT: "apt", provision.UV: "uv",
                 provision.UPDATE_CLAUDE: "claude", provision.OLD_CLAUDE: "versions", provision.PRUNE_UV: "cache",
-                provision.WRITE_STAMP: "stamp"}[cmd[2]]
+                provision.WRITE_STAMP: "stamp", provision.WRITE_FILES: "files"}[cmd[2]]
         self.ran.append(step)
         if step == "apt":
             self.apt_packages = list(cmd[4:])
@@ -363,7 +380,7 @@ class UpdateIfStale(unittest.TestCase):
     def test_stale_machine_is_updated(self):
         self.days_ago(9.5)
         self.assertIn("updating machine 'fake' (last updated 9 days ago)...", self.run_it())
-        self.assertEqual(self.ran, ["repo", "apt", "uv", "claude", "versions", "cache", "stamp"])
+        self.assertEqual(self.ran, ["repo", "apt", "files", "uv", "claude", "versions", "cache", "stamp"])
         self.assertAlmostEqual(int(self.record.read_text()), time.time(), delta=60)
         self.assertEqual(self.apt_packages, provision.PACKAGES)   # never a project's extras
 
@@ -378,7 +395,7 @@ class UpdateIfStale(unittest.TestCase):
 
     def test_machine_with_no_record_is_updated(self):
         self.assertIn("(no record of an update)", self.run_it())
-        self.assertEqual(self.ran, ["repo", "apt", "uv", "claude", "versions", "cache", "stamp"])
+        self.assertEqual(self.ran, ["repo", "apt", "files", "uv", "claude", "versions", "cache", "stamp"])
 
     def test_failed_update_is_reported_and_does_not_stop_the_session(self):
         self.update_rc = 100
@@ -392,7 +409,7 @@ class UpdateIfStale(unittest.TestCase):
         err = self.run_it()
         self.assertIn("update failed (exit 2)", err)
         self.assertIn("uv could not update", err)
-        self.assertEqual(self.ran, ["repo", "apt", "uv"])
+        self.assertEqual(self.ran, ["repo", "apt", "files", "uv"])
 
     def test_no_update_and_dry_run_skip_it(self):
         with mock.patch.dict(os.environ, {"NO_UPDATE": "1"}):

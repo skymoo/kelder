@@ -142,8 +142,21 @@ WRITE_STAMP = 'date +%s >"$1"'
 
 READ_STAMP = 'cat "$1" 2>/dev/null'
 
-# Exec gives no stdin, so a file travels base64-encoded as an argument.
-WRITE_FILE = 'mkdir -p "$(dirname "$2")" && printf %s "$1" | base64 -d >"$2" && chmod "$3" "$2"'
+# Exec gives no stdin, so files travel base64-encoded as arguments: for
+# each, its data, where it goes and its mode. A file is only written, and
+# named, when the guest's copy is missing or its content or mode differs.
+WRITE_FILES = """
+set -e
+tmp=$(mktemp); trap 'rm -f "$tmp"' EXIT
+while (($#)); do
+  printf %s "$1" | base64 -d >"$tmp"
+  if ! cmp -s "$tmp" "$2" || [[ $(stat -c %a "$2") != "$3" ]]; then
+    [[ -e $2 ]] && did=Updated || did=Installed
+    install -D -m "$3" "$tmp" "$2"; echo "$did $2"
+  fi
+  shift 3
+done
+"""
 
 SET_TIMEZONE = """
 test -e "/usr/share/zoneinfo/$1" &&
@@ -183,6 +196,15 @@ def asroot() -> list[str]:
     return [] if guest("id", "-u", capture="out")[1].strip() == "0" else ["sudo"]
 
 
+def write_guest_files() -> list[str]:
+    """The guest command, for root, that writes this kelder's copy of each of GUEST_FILES."""
+    args = []
+    for name, dest, mode in GUEST_FILES:
+        data = files("kelder").joinpath("guest", name).read_bytes()
+        args += [base64.b64encode(data).decode(), dest, mode]
+    return ["bash", "-c", WRITE_FILES, "_", *args]
+
+
 def unused_images(root: list[str]) -> tuple[list[str], int | None]:
     """The container images no container uses, and the bytes removing them
     frees; None if podman didn't say. They are the session user's, or with
@@ -206,7 +228,7 @@ def update_guest(quiet: bool = False, extra: list[str] | None = None) -> tuple[i
     """Bring the guest up to date and record when.
 
     Adds mise's repository if it is missing, upgrades the packages, installs
-    any missing from PACKAGES and extra, installs or
+    any missing from PACKAGES and extra, writes GUEST_FILES, installs or
     updates uv, and updates Claude Code if it is installed. Then removes the
     old Claude Code versions and prunes uv's cache, as `self clean` does.
     Returns (exit status, output) of the first step to fail,
@@ -217,6 +239,7 @@ def update_guest(quiet: bool = False, extra: list[str] | None = None) -> tuple[i
     for cmd in (
         [*root, "bash", "-c", mise.ENABLE_REPO],
         [*root, "bash", "-c", APT, "_", *PACKAGES, *(extra or [])],
+        [*root, *write_guest_files()],
         ["bash", "-c", UV],   # as the session's user, like Claude Code
         ["bash", "-c", UPDATE_CLAUDE],
         ["bash", "-c", OLD_CLAUDE, "_", "remove"],
@@ -321,12 +344,6 @@ def run(packages: list[str] | None = None, project: str | None = None,
     root = asroot()
 
     # --- guest config --------------------------------------------------------
-    for name, dest, mode in GUEST_FILES:
-        data = files("kelder").joinpath("guest", name).read_bytes()
-        if guest(*root, "bash", "-c", WRITE_FILE, "_",
-                 base64.b64encode(data).decode(), dest, mode)[0] != 0:
-            die(f"could not install {dest} in the guest")
-
     tz = host_timezone()
     if tz:
         print(f"Setting the guest timezone to {tz}...")
