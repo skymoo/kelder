@@ -66,7 +66,7 @@ Commands (after self):
              a session is using it
   update     update the machine NAME, or this project's, now: its
              packages, uv and Claude Code
-  version   show kelder's version
+  version    show kelder's version
 
 Every other argument is passed to claude unchanged; run
 `kelder --help` for Claude Code's options.
