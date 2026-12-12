@@ -81,7 +81,7 @@ project file; a project file replaces its entry entirely:
   [projects."DIR"]    the same keys, for DIR and directories below it
 
 Tools Debian does not package come from mise: self setup installs
-what a mise.toml in DIR lists (see the README).
+what a mise.toml in DIR lists (see docs/tools.md).
 
 Environment:
   VM            machine name; overrides the project file
