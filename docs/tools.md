@@ -52,6 +52,15 @@ followed by the machine's name (`.venv-kelder` in the default machine):
 `uv run` in the guest builds and uses that environment in each project and
 leaves `.venv` to the host. Each machine gets its own.
 
+## Python
+
+Sessions set `PYTHONPYCACHEPREFIX` to `~/.cache/pycache`, so Python in the
+machine keeps its compiled bytecode on the machine's disk instead of
+writing `__pycache__` directories into the attached directory. Nothing
+empties it; it is a cache and can be deleted at any time. Python on the
+host still writes `__pycache__` directories unless you set the same
+variable there.
+
 ## testvm and podman
 
 In the guest:

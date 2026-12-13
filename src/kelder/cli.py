@@ -127,6 +127,10 @@ export UV_PROJECT_ENVIRONMENT=.venv-$vm
 # uv's cache is on the guest's disk and the environment is in the attached
 # directory, so it can never hard-link between them; copy without warning.
 export UV_LINK_MODE=copy
+# Python would write its bytecode next to the source, in __pycache__
+# directories the host then sees in the attached directory. Keep it on
+# the guest's disk instead.
+export PYTHONPYCACHEPREFIX=$HOME/.cache/pycache
 """
 
 # Extra directories are passed as --add-dir=DIR: claude's --add-dir takes

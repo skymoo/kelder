@@ -47,6 +47,7 @@ echo "ANTHROPIC_AUTH_TOKEN=${ANTHROPIC_AUTH_TOKEN+set}${ANTHROPIC_AUTH_TOKEN-uns
 env | grep '^GIT_CONFIG_' | sort
 echo "UV_PROJECT_ENVIRONMENT=${UV_PROJECT_ENVIRONMENT-unset}"
 echo "UV_LINK_MODE=${UV_LINK_MODE-unset}"
+echo "PYTHONPYCACHEPREFIX=${PYTHONPYCACHEPREFIX-unset}"
 echo "PATH=$PATH"
 env | grep '^MISE_' | sort
 if [[ ${2-} == hold ]]; then until [[ -e $3 ]]; do sleep 0.05; done; fi
@@ -124,6 +125,7 @@ class EndToEnd(unittest.TestCase):
         self.assertIn("ANTHROPIC_AUTH_TOKEN=unset", out)
         self.assertIn("UV_PROJECT_ENVIRONMENT=.venv-fake", out)
         self.assertIn("UV_LINK_MODE=copy", out)
+        self.assertIn(f"PYTHONPYCACHEPREFIX={self.tmp}/home/.cache/pycache", out)
         self.assertIn(f"PATH={self.tmp}/proj/.mise-fake/shims:{self.tmp}/home/.local/bin:", out)
         self.assertIn(f"MISE_DATA_DIR={self.tmp}/proj/.mise-fake", out)
         self.assertIn(f"MISE_RUSTUP_HOME={self.tmp}/proj/.mise-fake/rustup", out)
