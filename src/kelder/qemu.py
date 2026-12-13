@@ -485,6 +485,8 @@ def start(directories: int = 0) -> bool:
     r = run_dir()
     if settings.DRY_RUN:
         run(qemu_argv(0, directories))
+        mount(os.path.realpath(settings.CLAUDE_STATE), settings.GUEST_CLAUDE_STATE)
+        mount(os.path.realpath(image_path().parent), settings.GUEST_IMAGES, readonly=True)
         return True
     r.mkdir(parents=True, mode=0o700)
     for attempt in range(3):   # another program can take the port first

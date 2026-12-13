@@ -247,7 +247,8 @@ class EndToEnd(unittest.TestCase):
         self.assertEqual(rc, 0, out)
         self.assertEqual(self.calls(), [])
         for command in ("+ qemu-system-x86_64 -name kelder-fake", "/virtiofsd --socket-path=",
-                        "+ qmp chardev-add", "+ ssh -i "):
+                        "+ qmp chardev-add", "+ ssh -i ",
+                        f"--shared-dir={os.path.realpath(self.tmp / 'state')}", "--readonly"):
             self.assertIn(command, out)
         self.assertNotIn("argv:", out)
 
