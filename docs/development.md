@@ -41,6 +41,7 @@ uv.
 With `X.Y.Z` as the new version, from an up-to-date `main`:
 
 ```sh
+uv run kelder self smoketest
 uv version X.Y.Z
 uv run git-cliff --unreleased --tag vX.Y.Z --prepend CHANGELOG.md
 git commit -am "chore(release): bump version to X.Y.Z"
@@ -48,6 +49,10 @@ git tag -a vX.Y.Z -m "kelder X.Y.Z"
 git push origin main vX.Y.Z
 ```
 
+- `kelder self smoketest` runs this checkout's `kelder` in a real
+  machine, which the tests never do: they stand in for QEMU. Go on only
+  if every check passes (see
+  [Testing the host's QEMU](machine.md#testing-the-hosts-qemu)).
 - `uv version` sets the version in `pyproject.toml` and `uv.lock`. Choose
   the number by hand: while the version is 0.0.x anything may change in a
   patch release, from 0.1.0 a minor bump means a breaking change, and
