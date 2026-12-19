@@ -13,7 +13,7 @@ kelder self shell                       # a shell in the guest instead of Claude
 ```text
 kelder [--] [CLAUDE_ARGS...]
 kelder self [-C DIR] [-a DIR]... [--] [CLAUDE_ARGS...]
-kelder self shell [-C DIR] [-a DIR]...
+kelder self shell [-C DIR] [-a DIR]... [-- COMMAND [ARG...]]
 kelder self clean [-n] [NAME]
 kelder self delete NAME
 kelder self help
@@ -42,7 +42,9 @@ own:
   the shell starts in the primary one with the environment Claude gets
   (`~/.local/bin` on `PATH`, the git and uv settings), and the machine
   stays up until the last session exits. A project's `memory` key has no
-  effect on it, as that is an argument to `claude`.
+  effect on it, as that is an argument to `claude`. With
+  `-- COMMAND [ARG...]` it runs that command there instead of a shell
+  and exits with the command's status.
 - `self help`: show `kelder`'s own usage.
 - `self version`: show `kelder`'s version.
 - `self setup`: create and provision the machine; safe to re-run, it

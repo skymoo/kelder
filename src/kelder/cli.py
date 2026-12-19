@@ -30,7 +30,7 @@ from .settings import die, note
 USAGE = """\
 Usage: kelder [--] [CLAUDE_ARGS...]
        kelder self [-C DIR] [-a DIR]... [--] [CLAUDE_ARGS...]
-       kelder self shell [-C DIR] [-a DIR]...
+       kelder self shell [-C DIR] [-a DIR]... [-- COMMAND [ARG...]]
        kelder self COMMAND
        kelder self clean [-n] [NAME]
        kelder self delete NAME
@@ -59,7 +59,8 @@ Commands (after self):
              updated, the directories attached
   setup      create and provision the machine (safe to re-run)
   shell      open a shell in the guest instead of starting Claude,
-             with the same directories and environment
+             with the same directories and environment; after
+             --, run COMMAND there instead of a shell
   smoketest  test the host's QEMU, virtiofsd and ssh in a throwaway
              machine
   stop       stop the machine NAME, or this project's; refused while
@@ -143,8 +144,10 @@ exec claude "${extra[@]/#/--add-dir=}" "$@"
 # An interactive bash that reads what a login shell would, for the prompt and
 # completion. It is not started as a login shell because /etc/profile sets
 # PATH afresh, which would drop ~/.local/bin (uv, claude) and mise's shims;
-# the rc file given here puts them back afterwards.
+# the rc file given here puts them back afterwards. Given a command, it
+# runs that instead, with the environment set up above.
 GUEST_SHELL = """
+(($#)) && exec "$@"
 exec bash --rcfile <(printf '%s\\n' '. /etc/profile' '[[ -f ~/.bashrc ]] && . ~/.bashrc' \\
   'export PATH="$MISE_DATA_DIR/shims:$HOME/.local/bin:$PATH"') -i
 """
@@ -161,14 +164,15 @@ def parse_args(args: list[str]) -> tuple[str, str, list[str], list[str]]:
     """Split the command line into (command, primary dir, extra dirs, claude's args).
 
     command is "run", "shell" or one of COMMANDS; for one of COMMANDS the last
-    item is the command's own arguments.
+    item is the command's own arguments, and for "shell" the command to run in
+    the guest, if one was given.
     """
     # Parsed by hand, not with argparse: most of the command line is claude's,
     # and argparse takes every dash argument as its own. It rejects
     # `self -a DIR --resume ID` as an unrecognized option unless claude's
     # arguments always follow `--`, and parse_known_args would keep looking
     # for -C and -a among claude's arguments.
-    primary, extra = ".", []
+    primary, extra, dashed = ".", [], False
     if args[:1] == ["self"]:
         sub = args[1] if len(args) > 1 else ""
         if sub in COMMANDS:
@@ -187,14 +191,14 @@ def parse_args(args: list[str]) -> tuple[str, str, list[str], list[str]]:
                 extra.append(args[1])
                 args = args[2:]
             elif args[0] == "--":
-                args = args[1:]
+                args, dashed = args[1:], True
                 break
             else:
                 break
         if sub == "shell":
-            if args:
-                die(f"'self shell' takes only -C and -a, not '{args[0]}'")
-            return "shell", primary, extra, []
+            if args and not dashed:
+                die(f"'self shell' takes only -C, -a and -- COMMAND, not '{args[0]}'")
+            return "shell", primary, extra, args
     elif args[:1] == ["--"]:
         args = args[1:]
     return "run", primary, extra, args
@@ -275,7 +279,7 @@ def run_claude(primary: str, extra: list[str], claude_args: list[str],
     """Attach the directories, run claude in the guest, clean up; returns its exit status.
 
     cfg is the primary directory's project file, if it has one. With shell,
-    a shell is run in claude's place.
+    a shell is run in claude's place, or claude_args as a command in the guest.
     """
     cfg = cfg or config.Config()
     if cfg.memory and not shell:

@@ -52,7 +52,9 @@ class ParseArgs(unittest.TestCase):
         self.assertEqual(cli.parse_args(["self", "shell"]), ("shell", ".", [], []))
         self.assertEqual(cli.parse_args(["self", "shell", "-a", "e", "-C", "d"]),
                          ("shell", "d", ["e"], []))
-        self.assertIn("'self shell' takes only -C and -a, not '-p'",
+        self.assertEqual(cli.parse_args(["self", "shell", "-C", "d", "--", "make", "-C", "x"]),
+                         ("shell", "d", [], ["make", "-C", "x"]))
+        self.assertIn("'self shell' takes only -C, -a and -- COMMAND, not '-p'",
                       dies(self, cli.parse_args, ["self", "shell", "-p", "hi"]))
         self.assertIn("-C needs a directory", dies(self, cli.parse_args, ["self", "shell", "-C"]))
 

@@ -229,6 +229,13 @@ class EndToEnd(unittest.TestCase):
         self.assertIn(["-t", "virtiofs", "fs2", f"{self.tmp}/extra"], self.calls("mount"))
         self.assertFalse(self.machine_running())
 
+    def test_shell_runs_a_command_in_the_session_and_exits_with_its_status(self):
+        rc, out = self.run_sc("self", "shell", "--", "sh", "-c",
+                              'echo "$1: $UV_PROJECT_ENVIRONMENT in $PWD"; exit 3', "_", "two words")
+        self.assertEqual(rc, 3, out)
+        self.assertIn(f"two words: .venv-fake in {self.tmp}/proj", out)
+        self.assertFalse(self.machine_running())
+
     def test_a_nearly_full_guest_disk_is_noted_at_boot_and_at_exit(self):
         (self.tmp / "bin/df").write_text("#!/bin/sh\necho 'Avail 1B-blocks'\necho '1610612736 21474836480'\n")
         (self.tmp / "bin/df").chmod(0o755)
