@@ -119,9 +119,20 @@ class Load(unittest.TestCase):
             self.assertEqual(config.load(self.proj), config.Config(path, "mine"))
         self.assertEqual(err.getvalue(), "")
 
+    def test_user_file_packages_are_for_every_machine(self):
+        user = self.write_user(f'packages = ["jq", "git"]\n[projects."{self.proj}"]\npackages = ["make"]\n')
+        self.assertEqual(config.load(self.proj),
+                         config.Config(user, None, ["jq", "git", "make"], None, ["jq", "git"]))
+        self.assertEqual(config.load(self.tmp), config.Config(None, None, ["jq", "git"], None, ["jq", "git"]))
+        path = self.write('vm = "mine"\npackages = ["git", "tree"]\n')
+        self.assertEqual(config.load(self.proj),
+                         config.Config(path, "mine", ["jq", "git", "tree"], None, ["jq", "git"]))
+
     def test_invalid_user_files(self):
         for text, message in (
-            ('vm = "x"\n', "unknown key 'vm' (the only key is projects)"),
+            ('vm = "x"\n', "unknown key 'vm' (the keys are packages and projects)"),
+            ('packages = "git"\n', "packages must be a list of package names"),
+            ('packages = ["-f"]\n', "not a package name: '-f'"),
             ("projects = 3\n", "projects must be a table of directories"),
             ('[projects."rel/dir"]\n', 'projects."rel/dir": the directory must be an absolute path'),
             ('[projects]\n"/x" = 3\n', 'projects."/x" must be a table'),

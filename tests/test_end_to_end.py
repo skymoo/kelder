@@ -312,6 +312,15 @@ class EndToEnd(unittest.TestCase):
                       "run 'kelder self setup' to install them", out)
         self.assertNotIn("apt-get", self.guest_commands())
 
+    def test_missing_packages_for_every_machine_are_reported_too(self):
+        user = self.tmp / "home/.config/kelder/config.toml"
+        user.parent.mkdir(parents=True)
+        user.write_text('packages = ["lack"]\n')
+        rc, out = self.run_sc("hello")
+        self.assertEqual(rc, 0, out)
+        self.assertIn(f"machine 'fake' lacks packages listed in {user}: lack; "
+                      "run 'kelder self setup' to install them", out)
+
     def test_missing_mise_tools_are_reported_not_installed(self):
         (self.tmp / "proj/mise.toml").write_text('[tools]\njq = "1.7.1"\nzig = "0.15"\n')
         (self.tmp / "bin/mise").write_text(

@@ -83,6 +83,7 @@ Project file (.kelder.toml in DIR):
 User file (~/.config/kelder/config.toml), for projects without a
 project file; a project file replaces its entry entirely:
   [projects."DIR"]    the same keys, for DIR and directories below it
+  packages = [...]    packages self setup installs in every machine
 
 Tools Debian does not package come from mise: self setup installs
 what a mise.toml in DIR lists (see docs/tools.md).
@@ -265,12 +266,13 @@ def _terminate(signum: int, _frame: FrameType | None) -> NoReturn:
 
 
 def note_missing(cfg: config.Config, project: str) -> None:
-    """Say which of the project's packages and mise tools are not installed; setup installs them."""
+    """Say which of the packages asked for and the project's mise tools are not installed; setup installs them."""
     if cfg.packages:
         missing = machine.guest("bash", "-c", MISSING_PACKAGES, "_", *cfg.packages, capture="out")[1].split()
         if missing:
-            note(f"machine '{settings.VM}' lacks packages listed in {cfg.path}: {' '.join(missing)}; "
-                 "run 'kelder self setup' to install them")
+            files = sorted({config.user_file() if p in cfg.everywhere else str(cfg.path) for p in missing})
+            note(f"machine '{settings.VM}' lacks packages listed in {' and '.join(files)}: "
+                 f"{' '.join(missing)}; run 'kelder self setup' to install them")
     if mise.configured(project):
         tools = mise.missing(project)
         if tools is None:

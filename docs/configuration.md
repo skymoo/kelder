@@ -52,6 +52,18 @@ starts with `~`. A project's own `.kelder.toml` replaces the entry
 outright, even an empty one: keys are never combined from both files.
 `kelder` says so when that leaves a key of the entry unused.
 
+The file can also list packages for every machine:
+
+```toml
+packages = [
+    "jq",
+]
+```
+
+`kelder self setup` installs them in whichever machine it sets up,
+together with the project's own `packages`, whichever file those come
+from. In the file they go above the first `[projects."..."]` table.
+
 ## Environment variables
 
 These environment variables set by the host also change how it behaves:

@@ -365,7 +365,7 @@ def run(packages: list[str] | None = None, project: str | None = None,
         leave_running: bool = False) -> None:
     """Create and provision the machine.
 
-    packages are a project's extra ones; project is its directory, if it has
+    packages are the extra ones asked for; project is the project's directory, if it has
     a mise config to install the tools of. A machine this had to start is
     stopped at the end, unless leave_running or a session is in it by then.
     """
@@ -381,7 +381,7 @@ def run(packages: list[str] | None = None, project: str | None = None,
     # --- packages ------------------------------------------------------------
     print("Updating the guest: packages, uv and Claude Code...")
     if packages:
-        print(f"Extra packages for this project: {' '.join(packages)}")
+        print(f"Extra packages: {' '.join(packages)}")
     if update_guest(extra=packages)[0] != 0:
         die("could not update the guest")
     guest("bash", "-c", START_USER_BUS)   # as the session's user

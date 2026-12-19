@@ -116,7 +116,7 @@ class Provision(unittest.TestCase):
 
     def test_setup_installs_a_projects_extra_packages(self):
         out = self.run_quietly(lambda: provision.run(["ansible-lint", "ldap-utils"]))
-        self.assertIn("Extra packages for this project: ansible-lint ldap-utils", out)
+        self.assertIn("Extra packages: ansible-lint ldap-utils", out)
         apt = next(c for c in self.guest_commands() if c[2:3] == [provision.APT])
         self.assertEqual(apt[4:], [*provision.PACKAGES, "ansible-lint", "ldap-utils"])
 
