@@ -236,6 +236,18 @@ class EndToEnd(unittest.TestCase):
         self.assertIn(f"two words: .venv-fake in {self.tmp}/proj", out)
         self.assertFalse(self.machine_running())
 
+    def test_a_read_only_directory_is_one_the_guest_cannot_write_to(self):
+        rc, out = self.run_sc("self", "-R", str(self.tmp / "extra"), "--", "-p", "hi")
+        self.assertEqual(rc, 0, out)
+        self.assertIn(f"--add-dir={self.tmp}/extra", out)
+        shared = {call[1]: call[2:] for call in self.calls("virtiofsd")}
+        self.assertEqual(shared[f"--shared-dir={self.tmp}/extra"], ["--readonly"])
+        self.assertEqual(shared[f"--shared-dir={self.tmp}/proj"], [])
+        self.assertIn(["-t", "virtiofs", "-o", "ro", "fs3", f"{self.tmp}/extra"], self.calls("mount"))
+        rc, out = self.run_sc("self", "-R", ".")
+        self.assertEqual(rc, 1, out)
+        self.assertIn(f"-R {self.tmp}/proj: the primary directory cannot be read-only", out)
+
     def test_a_nearly_full_guest_disk_is_noted_at_boot_and_at_exit(self):
         (self.tmp / "bin/df").write_text("#!/bin/sh\necho 'Avail 1B-blocks'\necho '1610612736 21474836480'\n")
         (self.tmp / "bin/df").chmod(0o755)

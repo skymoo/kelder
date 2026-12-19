@@ -81,8 +81,10 @@ def make_room(directories: int) -> bool:
     return backend().make_room(directories)
 
 
-def attach(d: str) -> bool:
-    return backend().attach(d)
+def attach(d: str, readonly: bool = False) -> bool:
+    """Attach the host directory d at the same path; with readonly, the
+    guest cannot write to it."""
+    return backend().attach(d, readonly)
 
 
 def detach(d: str) -> bool:

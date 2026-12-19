@@ -12,8 +12,8 @@ kelder self shell                       # a shell in the guest instead of Claude
 
 ```text
 kelder [--] [CLAUDE_ARGS...]
-kelder self [-C DIR] [-a DIR]... [--] [CLAUDE_ARGS...]
-kelder self shell [-C DIR] [-a DIR]... [-- COMMAND [ARG...]]
+kelder self [-C DIR] [-a DIR]... [-R DIR]... [--] [CLAUDE_ARGS...]
+kelder self shell [-C DIR] [-a DIR]... [-R DIR]... [-- COMMAND [ARG...]]
 kelder self clean [-n] [NAME]
 kelder self delete NAME
 kelder self help
@@ -34,7 +34,11 @@ own:
   to `claude` as `--add-dir=DIR`). Repeat it for more directories. The
   directory Claude starts in stays the primary one: memory and sessions
   are filed under it.
-- `-C` and `-a` can be given in any order and combined; they end at
+- `self -R DIR`: like `-a DIR`, but read-only: nothing in the guest can
+  write to `DIR`. While a session has it attached, another session can
+  only share it with `-R` as well. The primary directory cannot be
+  read-only.
+- `-C`, `-a` and `-R` can be given in any order and combined; they end at
   `--` or at the first argument that isn't one of them, and the rest
   goes to `claude`.
 - `self shell`: open a shell in the guest instead of starting Claude. It

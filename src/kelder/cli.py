@@ -19,6 +19,7 @@ import shlex
 import signal
 import sys
 import time
+from collections.abc import Collection
 from pathlib import Path
 from types import FrameType
 from typing import NoReturn
@@ -29,8 +30,9 @@ from .settings import die, note
 
 USAGE = """\
 Usage: kelder [--] [CLAUDE_ARGS...]
-       kelder self [-C DIR] [-a DIR]... [--] [CLAUDE_ARGS...]
-       kelder self shell [-C DIR] [-a DIR]... [-- COMMAND [ARG...]]
+       kelder self [-C DIR] [-a DIR]... [-R DIR]... [--] [CLAUDE_ARGS...]
+       kelder self shell [-C DIR] [-a DIR]... [-R DIR]...
+                         [-- COMMAND [ARG...]]
        kelder self COMMAND
        kelder self clean [-n] [NAME]
        kelder self delete NAME
@@ -44,6 +46,7 @@ after `self` are kelder's own.
 Options (after self):
   -C DIR   attach and start Claude in DIR
   -a DIR   also attach DIR and give Claude access to it (repeatable)
+  -R DIR   like -a, but the guest cannot write to DIR (repeatable)
   --       end of kelder options; the rest goes to claude
 
 Commands (after self):
@@ -160,24 +163,24 @@ done
 """
 
 
-def parse_args(args: list[str]) -> tuple[str, str, list[str], list[str]]:
-    """Split the command line into (command, primary dir, extra dirs, claude's args).
+def parse_args(args: list[str]) -> tuple[str, str, list[str], list[str], list[str]]:
+    """Split the command line into (command, primary dir, extra dirs, read-only dirs, claude's args).
 
     command is "run", "shell" or one of COMMANDS; for one of COMMANDS the last
     item is the command's own arguments, and for "shell" the command to run in
-    the guest, if one was given.
+    the guest, if one was given. The read-only directories are among the extra ones.
     """
     # Parsed by hand, not with argparse: most of the command line is claude's,
     # and argparse takes every dash argument as its own. It rejects
     # `self -a DIR --resume ID` as an unrecognized option unless claude's
     # arguments always follow `--`, and parse_known_args would keep looking
-    # for -C and -a among claude's arguments.
-    primary, extra, dashed = ".", [], False
+    # for -C, -a and -R among claude's arguments.
+    primary, extra, readonly, dashed = ".", [], [], False
     if args[:1] == ["self"]:
         sub = args[1] if len(args) > 1 else ""
         if sub in COMMANDS:
-            return sub, primary, extra, args[2:]
-        if sub not in ("-C", "-a", "shell"):
+            return sub, primary, extra, readonly, args[2:]
+        if sub not in ("-C", "-a", "-R", "shell"):
             die(f"unknown command or option 'self {sub}'; see 'kelder self help'")
         args = args[2:] if sub == "shell" else args[1:]
         while args:
@@ -185,10 +188,12 @@ def parse_args(args: list[str]) -> tuple[str, str, list[str], list[str]]:
                 if len(args) < 2:
                     die("-C needs a directory")
                 primary, args = args[1], args[2:]
-            elif args[0] == "-a":
+            elif args[0] in ("-a", "-R"):
                 if len(args) < 2:
-                    die("-a needs a directory")
+                    die(f"{args[0]} needs a directory")
                 extra.append(args[1])
+                if args[0] == "-R":
+                    readonly.append(args[1])
                 args = args[2:]
             elif args[0] == "--":
                 args, dashed = args[1:], True
@@ -197,11 +202,11 @@ def parse_args(args: list[str]) -> tuple[str, str, list[str], list[str]]:
                 break
         if sub == "shell":
             if args and not dashed:
-                die(f"'self shell' takes only -C, -a and -- COMMAND, not '{args[0]}'")
-            return "shell", primary, extra, args
+                die(f"'self shell' takes only -C, -a, -R and -- COMMAND, not '{args[0]}'")
+            return "shell", primary, extra, readonly, args
     elif args[:1] == ["--"]:
         args = args[1:]
-    return "run", primary, extra, args
+    return "run", primary, extra, readonly, args
 
 
 def check_dir(path: str) -> str:
@@ -219,13 +224,15 @@ def check_dir(path: str) -> str:
     return d
 
 
-def resume_command(dirs: list[str], since: float, default_vm: str = "kelder") -> str | None:
+def resume_command(dirs: list[str], since: float, default_vm: str = "kelder",
+                   readonly: Collection[str] = ()) -> str | None:
     """The kelder command that resumes the session that just ended, or None.
 
     Claude's own hint says `claude --resume ID`, which doesn't work on the
     host. The ID is the name of the newest transcript written since `since`
     in the state directory's folder for the primary directory. default_vm is
-    the machine the primary directory gets when KELDER_VM isn't set.
+    the machine the primary directory gets when KELDER_VM isn't set. readonly
+    is the directories among dirs that were attached read-only.
     """
     projects = Path(settings.CLAUDE_STATE) / "projects"
     # Claude names the folder after the directory with other characters
@@ -246,7 +253,7 @@ def resume_command(dirs: list[str], since: float, default_vm: str = "kelder") ->
     if dirs[0] != os.path.realpath("."):
         options += ["-C", dirs[0]]
     for d in dirs[1:]:
-        options += ["-a", d]
+        options += ["-R" if d in readonly else "-a", d]
     command = ["kelder", *(["self", *options, "--"] if options else []), "--resume", newest[1]]
     prefix = f"KELDER_VM={shlex.quote(settings.VM)} " if settings.VM != default_vm else ""
     return prefix + shlex.join(command)
@@ -275,11 +282,13 @@ def note_missing(cfg: config.Config, project: str) -> None:
 
 
 def run_claude(primary: str, extra: list[str], claude_args: list[str],
-               cfg: config.Config | None = None, shell: bool = False) -> int:
+               cfg: config.Config | None = None, shell: bool = False,
+               readonly: list[str] | None = None) -> int:
     """Attach the directories, run claude in the guest, clean up; returns its exit status.
 
     cfg is the primary directory's project file, if it has one. With shell,
     a shell is run in claude's place, or claude_args as a command in the guest.
+    The guest cannot write to the directories in readonly, which are among extra.
     """
     cfg = cfg or config.Config()
     if cfg.memory and not shell:
@@ -301,12 +310,15 @@ def run_claude(primary: str, extra: list[str], claude_args: list[str],
         d = check_dir(d)
         if d not in dirs:
             dirs.append(d)
+    ro = {check_dir(d) for d in readonly or ()}
+    if dirs[0] in ro:
+        die(f"-R {dirs[0]}: the primary directory cannot be read-only")
 
     if not machine.exists():
         die(f"machine '{settings.VM}' does not exist; run 'kelder self setup' first")
 
     from . import provision
-    session = Session(dirs, on_boot=provision.on_boot)
+    session = Session(dirs, on_boot=provision.on_boot, readonly=ro)
     session.attach()
     signal.signal(signal.SIGTERM, _terminate)
     signal.signal(signal.SIGHUP, _terminate)
@@ -327,7 +339,7 @@ def run_claude(primary: str, extra: list[str], claude_args: list[str],
         # Again, where it stays on the terminal: Claude's window hid the one at boot.
         provision.note_low_disk()
         if tty and not shell:
-            resume = resume_command(dirs, started, cfg.vm or "kelder")
+            resume = resume_command(dirs, started, cfg.vm or "kelder", ro)
             if resume:
                 note(f"resume with: {resume}")
         return 128 - rc if rc < 0 else rc   # negative: killed by a signal
@@ -336,7 +348,7 @@ def run_claude(primary: str, extra: list[str], claude_args: list[str],
 
 
 def main(argv: list[str] | None = None) -> None:
-    command, primary, extra, rest = parse_args(sys.argv[1:] if argv is None else argv)
+    command, primary, extra, readonly, rest = parse_args(sys.argv[1:] if argv is None else argv)
     if command == "help":
         print(USAGE, end="")
         sys.exit(0)
@@ -364,4 +376,4 @@ def main(argv: list[str] | None = None) -> None:
             print(f"Using {cfg.path} for machine '{settings.VM}'.")
         provision.run(cfg.packages, check_dir(primary) if mise.configured(primary) else None)
     else:
-        sys.exit(run_claude(primary, extra, rest, cfg, shell=command == "shell"))
+        sys.exit(run_claude(primary, extra, rest, cfg, shell=command == "shell", readonly=readonly))

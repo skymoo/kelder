@@ -307,8 +307,9 @@ class Attachments(Base):
                          [f"--socket-path={sock}", "--shared-dir=/host/images", "--readonly"])
         self.assertNotIn("--readonly", qemu.virtiofsd_argv("/home/me/a", sock))
         qemu.attach("/home/me/a")
-        self.assertEqual(self.read_only, [True, False])
-        self.assertEqual(qemu.attached_directories(), ["/home/me/a"])   # not kelder's own mounts
+        qemu.attach("/home/me/b", readonly=True)
+        self.assertEqual(self.read_only, [True, False, True])
+        self.assertEqual(qemu.attached_directories(), ["/home/me/a", "/home/me/b"])   # not kelder's own mounts
 
     def test_attaching_again_does_nothing(self):
         qemu.attach("/home/me/a")

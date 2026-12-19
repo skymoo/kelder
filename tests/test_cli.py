@@ -24,37 +24,45 @@ def dies(test, fn, *args):
 
 class ParseArgs(unittest.TestCase):
     def test_everything_goes_to_claude_without_self(self):
-        self.assertEqual(cli.parse_args([]), ("run", ".", [], []))
-        self.assertEqual(cli.parse_args(["-p", "hi"]), ("run", ".", [], ["-p", "hi"]))
-        self.assertEqual(cli.parse_args(["-C", "x"]), ("run", ".", [], ["-C", "x"]))
+        self.assertEqual(cli.parse_args([]), ("run", ".", [], [], []))
+        self.assertEqual(cli.parse_args(["-p", "hi"]), ("run", ".", [], [], ["-p", "hi"]))
+        self.assertEqual(cli.parse_args(["-C", "x"]), ("run", ".", [], [], ["-C", "x"]))
 
     def test_leading_double_dash_is_dropped(self):
-        self.assertEqual(cli.parse_args(["--", "self", "x"]), ("run", ".", [], ["self", "x"]))
+        self.assertEqual(cli.parse_args(["--", "self", "x"]), ("run", ".", [], [], ["self", "x"]))
 
     def test_self_options(self):
         self.assertEqual(cli.parse_args(["self", "-C", "d", "-a", "e", "-a", "f", "-p", "hi"]),
-                         ("run", "d", ["e", "f"], ["-p", "hi"]))
-        self.assertEqual(cli.parse_args(["self", "-a", "e", "-C", "d"]), ("run", "d", ["e"], []))
+                         ("run", "d", ["e", "f"], [], ["-p", "hi"]))
+        self.assertEqual(cli.parse_args(["self", "-a", "e", "-C", "d"]), ("run", "d", ["e"], [], []))
 
     def test_self_options_end_at_double_dash(self):
         self.assertEqual(cli.parse_args(["self", "-a", "e", "--", "-C", "x"]),
-                         ("run", ".", ["e"], ["-C", "x"]))
+                         ("run", ".", ["e"], [], ["-C", "x"]))
+
+    def test_read_only_directories_are_extra_ones_too(self):
+        self.assertEqual(cli.parse_args(["self", "-R", "e", "-a", "f", "-R", "g", "-p", "hi"]),
+                         ("run", ".", ["e", "f", "g"], ["e", "g"], ["-p", "hi"]))
+        self.assertEqual(cli.parse_args(["self", "shell", "-R", "e"]), ("shell", ".", ["e"], ["e"], []))
+        self.assertIn("-R needs a directory", dies(self, cli.parse_args, ["self", "-R"]))
+        # -r is claude's --resume.
+        self.assertEqual(cli.parse_args(["self", "-a", "e", "-r", "id"]), ("run", ".", ["e"], [], ["-r", "id"]))
 
     def test_commands(self):
         for command in ("clean", "delete", "help", "list", "setup", "smoketest", "stop", "update", "version"):
-            self.assertEqual(cli.parse_args(["self", command]), (command, ".", [], []))
+            self.assertEqual(cli.parse_args(["self", command]), (command, ".", [], [], []))
 
     def test_a_command_keeps_its_own_arguments(self):
         self.assertEqual(cli.parse_args(["self", "smoketest", "--bogus", "1.2.3"]),
-                         ("smoketest", ".", [], ["--bogus", "1.2.3"]))
+                         ("smoketest", ".", [], [], ["--bogus", "1.2.3"]))
 
     def test_shell_takes_the_directory_options(self):
-        self.assertEqual(cli.parse_args(["self", "shell"]), ("shell", ".", [], []))
+        self.assertEqual(cli.parse_args(["self", "shell"]), ("shell", ".", [], [], []))
         self.assertEqual(cli.parse_args(["self", "shell", "-a", "e", "-C", "d"]),
-                         ("shell", "d", ["e"], []))
+                         ("shell", "d", ["e"], [], []))
         self.assertEqual(cli.parse_args(["self", "shell", "-C", "d", "--", "make", "-C", "x"]),
-                         ("shell", "d", [], ["make", "-C", "x"]))
-        self.assertIn("'self shell' takes only -C, -a and -- COMMAND, not '-p'",
+                         ("shell", "d", [], [], ["make", "-C", "x"]))
+        self.assertIn("'self shell' takes only -C, -a, -R and -- COMMAND, not '-p'",
                       dies(self, cli.parse_args, ["self", "shell", "-p", "hi"]))
         self.assertIn("-C needs a directory", dies(self, cli.parse_args, ["self", "shell", "-C"]))
 
@@ -134,6 +142,12 @@ class ResumeCommand(unittest.TestCase):
         with mock.patch.object(settings, "VM", "kelder-test"):
             self.assertEqual(cli.resume_command([self.proj, "/x y"], self.now - 10),
                              f"KELDER_VM=kelder-test kelder self -C {self.proj} -a '/x y' -- --resume abc")
+
+    def test_a_read_only_directory_stays_read_only(self):
+        self.transcript("abc", age=1)
+        os.chdir(self.proj)
+        self.assertEqual(cli.resume_command([self.proj, "/w", "/ro"], self.now - 10, readonly={"/ro"}),
+                         "kelder self -a /w -R /ro -- --resume abc")
 
     def test_machine_from_the_project_file_needs_no_prefix(self):
         self.transcript("abc", age=1)

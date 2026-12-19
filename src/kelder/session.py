@@ -3,7 +3,8 @@
 """Which directories are attached to the machine, and by which sessions.
 
 Each attached directory has <key>.path (its path) and <key>.lock, which every
-session using it holds a shared lock on. A lock nobody holds means the
+session using it holds a shared lock on; one attached read-only also has
+<key>.ro. A lock nobody holds means the
 sessions are gone and the directory can be detached. .lock serializes all of
 this between concurrent kelder runs.
 """
@@ -11,7 +12,7 @@ import contextlib
 import fcntl
 import hashlib
 import os
-from collections.abc import Callable, Generator
+from collections.abc import Callable, Collection, Generator
 from pathlib import Path
 from typing import Protocol
 
@@ -65,7 +66,7 @@ class Machine(Protocol):
     def stop(self) -> bool: ...
     def attached(self, d: str) -> bool: ...
     def make_room(self, directories: int) -> bool: ...
-    def attach(self, d: str) -> bool: ...
+    def attach(self, d: str, readonly: bool = False) -> bool: ...
     def detach(self, d: str) -> bool: ...
 
 
@@ -75,11 +76,14 @@ class Session:
     vm is what attaches and detaches (the machine module; a stand-in in tests).
     on_boot, if given, is called when this session is the one that boots the
     machine, before anything is attached and while other sessions wait.
+    readonly is the directories among dirs that the guest is not to write to.
     """
 
     def __init__(self, dirs: list[str], state: str | os.PathLike[str] | None = None,
-                 vm: Machine = machine, on_boot: Callable[[], None] | None = None) -> None:
+                 vm: Machine = machine, on_boot: Callable[[], None] | None = None,
+                 readonly: Collection[str] = ()) -> None:
         self.dirs = dirs
+        self.readonly = set(readonly)
         self.vm = vm
         self.on_boot = on_boot
         self.state = Path(state) if state else state_dir()
@@ -119,6 +123,7 @@ class Session:
                     continue
                 path_file.unlink()
                 lock_file.unlink()
+                path_file.with_suffix(".ro").unlink(missing_ok=True)
             finally:
                 os.close(fd)
         if used and any(d not in used for d in self.dirs):
@@ -138,14 +143,25 @@ class Session:
             # when any is missing no session is in the machine, and the
             # backend may restart it to fit them.
             missing = [d for d in self.dirs if not self.vm.attached(d)]
+            # A directory is attached one way for every session using it.
+            for d in self.dirs:
+                was = self._key(d).with_suffix(".ro").exists()
+                if d not in missing and was != (d in self.readonly):
+                    die(f"another kelder session has {d} attached "
+                        f"{'read-only' if was else 'read-write'}; it cannot be attached "
+                        f"{'read-write' if was else 'read-only'} until that session exits")
             if missing and not self.vm.make_room(len(missing)):
                 die(f"could not make room in machine '{settings.VM}' for {len(missing)} directories")
             for d in missing:
-                if not self.vm.attach(d):
+                if not self.vm.attach(d, d in self.readonly):
                     die(f"could not attach {d}")
             for d in self.dirs:
                 key = self._key(d)
                 key.with_suffix(".path").write_text(d)
+                if d in self.readonly:
+                    key.with_suffix(".ro").touch()
+                else:
+                    key.with_suffix(".ro").unlink(missing_ok=True)
                 fd = _open(key.with_suffix(".lock"))
                 fcntl.flock(fd, fcntl.LOCK_SH)
                 self.mylocks.append(fd)

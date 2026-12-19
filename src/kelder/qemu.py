@@ -702,8 +702,8 @@ def make_room(directories: int) -> bool:
     return True
 
 
-def attach(d: str) -> bool:
-    return mount(d, d)
+def attach(d: str, readonly: bool = False) -> bool:
+    return mount(d, d, readonly)
 
 
 def detach(d: str) -> bool:

@@ -35,8 +35,8 @@ class FakeVm:
         self.room.append(directories)
         return self.has_room
 
-    def attach(self, d):
-        self.calls.append(f"attach {d}")
+    def attach(self, d, readonly=False):
+        self.calls.append(f"attach {d}" + (" read-only" if readonly else ""))
         self.mounted.add(d)
         return True
 
@@ -100,6 +100,25 @@ class SessionTest(unittest.TestCase):
         self.assertNotIn("stop", self.vm.calls)
         first.cleanup()
         self.assertEqual(self.vm.calls[-2:], ["detach /a", "stop"])
+
+    def test_a_read_only_directory_is_shared_only_read_only(self):
+        first = Session(["/a", "/b"], state=self.state, vm=self.vm, readonly=["/b"])
+        first.attach()
+        self.assertEqual(self.vm.calls, ["start", "attach /a", "attach /b read-only"])
+        Session(["/a", "/b"], state=self.state, vm=self.vm, readonly=["/b"]).attach()
+        self.assertIn("has /b attached read-only; it cannot be attached read-write",
+                      self.dies(self.session("/a", "/b").attach))
+        self.assertIn("has /a attached read-write; it cannot be attached read-only",
+                      self.dies(Session(["/a", "/b"], state=self.state, vm=self.vm, readonly=["/a", "/b"]).attach))
+
+    def test_a_directory_can_be_attached_the_other_way_once_it_is_free(self):
+        first = Session(["/a", "/b"], state=self.state, vm=self.vm, readonly=["/b"])
+        first.attach()
+        for fd in first.mylocks:   # the session is gone
+            os.close(fd)
+        self.session("/a", "/b").attach()
+        self.assertEqual(self.vm.calls[-2:], ["attach /a", "attach /b"])
+        self.assertEqual(list(first.state.glob("*.ro")), [])
 
     def test_a_different_directory_is_refused(self):
         self.session("/a").attach()
