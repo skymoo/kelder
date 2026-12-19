@@ -29,6 +29,7 @@ import subprocess
 import sys
 import time
 import urllib.request
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Self
 
@@ -137,10 +138,20 @@ def guest_ok(*cmd: str) -> bool:
     return guest(*(cmd or ("true",)), capture="all")[0] == 0
 
 
-def session(tty: bool, cmd: list[str]) -> int:
-    """Run a command in the guest on this terminal; returns its exit status."""
+def session(tty: bool, cmd: list[str], ports: Sequence[tuple[int, int]] = ()) -> int:
+    """Run a command in the guest on this terminal; returns its exit status.
+
+    Each of ports is (the host's, the guest's): ssh listens on the first at
+    the host's 127.0.0.1 and passes connections to the second in the guest,
+    for as long as the command runs. It does not run the command if it
+    cannot listen.
+    """
+    forwards = [arg for host, guest_port in ports
+                for arg in ("-L", f"127.0.0.1:{host}:localhost:{guest_port}")]
+    if forwards:
+        forwards = ["-o", "ExitOnForwardFailure=yes", *forwards]
     # -e none: a "~" at the start of a line is Claude's, not ssh's escape.
-    argv = [*ssh(*(["-t", "-e", "none"] if tty else [])), shlex.join(cmd)]
+    argv = [*ssh(*(["-t", "-e", "none"] if tty else []), *forwards), shlex.join(cmd)]
     if settings.DRY_RUN:
         return run(argv)[0]
     return subprocess.call(argv)

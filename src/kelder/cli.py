@@ -17,9 +17,10 @@ import os
 import re
 import shlex
 import signal
+import socket
 import sys
 import time
-from collections.abc import Collection
+from collections.abc import Collection, Sequence
 from pathlib import Path
 from types import FrameType
 from typing import NoReturn
@@ -30,8 +31,9 @@ from .settings import die, note
 
 USAGE = """\
 Usage: kelder [--] [CLAUDE_ARGS...]
-       kelder self [-C DIR] [-a DIR]... [-R DIR]... [--] [CLAUDE_ARGS...]
-       kelder self shell [-C DIR] [-a DIR]... [-R DIR]...
+       kelder self [-C DIR] [-a DIR]... [-R DIR]... [-P PORT]...
+                   [--] [CLAUDE_ARGS...]
+       kelder self shell [-C DIR] [-a DIR]... [-R DIR]... [-P PORT]...
                          [-- COMMAND [ARG...]]
        kelder self COMMAND
        kelder self clean [-n] [NAME]
@@ -47,6 +49,9 @@ Options (after self):
   -C DIR   attach and start Claude in DIR
   -a DIR   also attach DIR and give Claude access to it (repeatable)
   -R DIR   like -a, but the guest cannot write to DIR (repeatable)
+  -P PORT  reach the guest's PORT at 127.0.0.1:PORT on the host while
+           the session lasts; HOST:GUEST when the two numbers differ
+           (repeatable)
   --       end of kelder options; the rest goes to claude
 
 Commands (after self):
@@ -164,24 +169,25 @@ done
 """
 
 
-def parse_args(args: list[str]) -> tuple[str, str, list[str], list[str], list[str]]:
-    """Split the command line into (command, primary dir, extra dirs, read-only dirs, claude's args).
+def parse_args(args: list[str]) -> tuple[str, str, list[str], list[str], list[tuple[int, int]], list[str]]:
+    """Split the command line into (command, primary dir, extra dirs, read-only dirs, ports, claude's args).
 
     command is "run", "shell" or one of COMMANDS; for one of COMMANDS the last
     item is the command's own arguments, and for "shell" the command to run in
     the guest, if one was given. The read-only directories are among the extra ones.
+    Each port is (the host's, the guest's).
     """
     # Parsed by hand, not with argparse: most of the command line is claude's,
     # and argparse takes every dash argument as its own. It rejects
     # `self -a DIR --resume ID` as an unrecognized option unless claude's
     # arguments always follow `--`, and parse_known_args would keep looking
-    # for -C, -a and -R among claude's arguments.
-    primary, extra, readonly, dashed = ".", [], [], False
+    # for -C, -a, -R and -P among claude's arguments.
+    primary, extra, readonly, ports, dashed = ".", [], [], [], False
     if args[:1] == ["self"]:
         sub = args[1] if len(args) > 1 else ""
         if sub in COMMANDS:
-            return sub, primary, extra, readonly, args[2:]
-        if sub not in ("-C", "-a", "-R", "shell"):
+            return sub, primary, extra, readonly, ports, args[2:]
+        if sub not in ("-C", "-a", "-R", "-P", "shell"):
             die(f"unknown command or option 'self {sub}'; see 'kelder self help'")
         args = args[2:] if sub == "shell" else args[1:]
         while args:
@@ -196,6 +202,13 @@ def parse_args(args: list[str]) -> tuple[str, str, list[str], list[str], list[st
                 if args[0] == "-R":
                     readonly.append(args[1])
                 args = args[2:]
+            elif args[0] == "-P":
+                if len(args) < 2:
+                    die("-P needs a port")
+                ports.append(parse_port(args[1]))
+                if [host for host, _ in ports].count(ports[-1][0]) > 1:
+                    die(f"-P {args[1]}: port {ports[-1][0]} on the host is given twice")
+                args = args[2:]
             elif args[0] == "--":
                 args, dashed = args[1:], True
                 break
@@ -203,11 +216,29 @@ def parse_args(args: list[str]) -> tuple[str, str, list[str], list[str], list[st
                 break
         if sub == "shell":
             if args and not dashed:
-                die(f"'self shell' takes only -C, -a, -R and -- COMMAND, not '{args[0]}'")
-            return "shell", primary, extra, readonly, args
+                die(f"'self shell' takes only -C, -a, -R, -P and -- COMMAND, not '{args[0]}'")
+            return "shell", primary, extra, readonly, ports, args
     elif args[:1] == ["--"]:
         args = args[1:]
-    return "run", primary, extra, readonly, args
+    return "run", primary, extra, readonly, ports, args
+
+
+def parse_port(spec: str) -> tuple[int, int]:
+    """What -P was given, PORT or HOST:GUEST, as (the host's port, the guest's)."""
+    numbers = spec.split(":")
+    if len(numbers) > 2 or not all(n.isascii() and n.isdigit() and 0 < int(n) < 65536 for n in numbers):
+        die(f"-P {spec}: not a port (1 to 65535) or HOST:GUEST")
+    return int(numbers[0]), int(numbers[-1])
+
+
+def check_port(port: int) -> None:
+    """Die unless the host's port is free to listen on at 127.0.0.1."""
+    with socket.socket() as s:
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        try:
+            s.bind(("127.0.0.1", port))
+        except OSError as e:
+            die(f"-P: cannot listen on port {port} on this host: {e.strerror}")
 
 
 def check_dir(path: str) -> str:
@@ -226,14 +257,15 @@ def check_dir(path: str) -> str:
 
 
 def resume_command(dirs: list[str], since: float, default_vm: str = "kelder",
-                   readonly: Collection[str] = ()) -> str | None:
+                   readonly: Collection[str] = (), ports: Sequence[tuple[int, int]] = ()) -> str | None:
     """The kelder command that resumes the session that just ended, or None.
 
     Claude's own hint says `claude --resume ID`, which doesn't work on the
     host. The ID is the name of the newest transcript written since `since`
     in the state directory's folder for the primary directory. default_vm is
     the machine the primary directory gets when KELDER_VM isn't set. readonly
-    is the directories among dirs that were attached read-only.
+    is the directories among dirs that were attached read-only, and ports
+    what the session's -P options gave.
     """
     projects = Path(settings.CLAUDE_STATE) / "projects"
     # Claude names the folder after the directory with other characters
@@ -255,6 +287,8 @@ def resume_command(dirs: list[str], since: float, default_vm: str = "kelder",
         options += ["-C", dirs[0]]
     for d in dirs[1:]:
         options += ["-R" if d in readonly else "-a", d]
+    for host, guest in ports:
+        options += ["-P", str(host) if host == guest else f"{host}:{guest}"]
     command = ["kelder", *(["self", *options, "--"] if options else []), "--resume", newest[1]]
     prefix = f"KELDER_VM={shlex.quote(settings.VM)} " if settings.VM != default_vm else ""
     return prefix + shlex.join(command)
@@ -285,12 +319,14 @@ def note_missing(cfg: config.Config, project: str) -> None:
 
 def run_claude(primary: str, extra: list[str], claude_args: list[str],
                cfg: config.Config | None = None, shell: bool = False,
-               readonly: list[str] | None = None) -> int:
+               readonly: list[str] | None = None, ports: list[tuple[int, int]] | None = None) -> int:
     """Attach the directories, run claude in the guest, clean up; returns its exit status.
 
     cfg is the primary directory's project file, if it has one. With shell,
     a shell is run in claude's place, or claude_args as a command in the guest.
     The guest cannot write to the directories in readonly, which are among extra.
+    Each of ports is (the host's, the guest's): the first reaches the second
+    while the session lasts.
     """
     cfg = cfg or config.Config()
     if cfg.memory and not shell:
@@ -315,6 +351,10 @@ def run_claude(primary: str, extra: list[str], claude_args: list[str],
     ro = {check_dir(d) for d in readonly or ()}
     if dirs[0] in ro:
         die(f"-R {dirs[0]}: the primary directory cannot be read-only")
+    ports = ports or []
+    if not settings.DRY_RUN:
+        for host, _ in ports:
+            check_port(host)
 
     if not machine.exists():
         die(f"machine '{settings.VM}' does not exist; run 'kelder self setup' first")
@@ -335,13 +375,13 @@ def run_claude(primary: str, extra: list[str], claude_args: list[str],
         cmd = ["bash", "-c", script, "_", dirs[0], settings.GUEST_CLAUDE_STATE,
                settings.VM, str(len(dirs) - 1), *dirs[1:], *claude_args]
         if settings.DRY_RUN:
-            return machine.session(tty, cmd)
+            return machine.session(tty, cmd, ports)
         started = time.time() - 2   # allow for coarse file timestamps
-        rc = machine.session(tty, cmd)
+        rc = machine.session(tty, cmd, ports)
         # Again, where it stays on the terminal: Claude's window hid the one at boot.
         provision.note_low_disk()
         if tty and not shell:
-            resume = resume_command(dirs, started, cfg.vm or "kelder", ro)
+            resume = resume_command(dirs, started, cfg.vm or "kelder", ro, ports)
             if resume:
                 note(f"resume with: {resume}")
         return 128 - rc if rc < 0 else rc   # negative: killed by a signal
@@ -350,7 +390,7 @@ def run_claude(primary: str, extra: list[str], claude_args: list[str],
 
 
 def main(argv: list[str] | None = None) -> None:
-    command, primary, extra, readonly, rest = parse_args(sys.argv[1:] if argv is None else argv)
+    command, primary, extra, readonly, ports, rest = parse_args(sys.argv[1:] if argv is None else argv)
     if command == "help":
         print(USAGE, end="")
         sys.exit(0)
@@ -378,4 +418,5 @@ def main(argv: list[str] | None = None) -> None:
             print(f"Using {cfg.path} for machine '{settings.VM}'.")
         provision.run(cfg.packages, check_dir(primary) if mise.configured(primary) else None)
     else:
-        sys.exit(run_claude(primary, extra, rest, cfg, shell=command == "shell", readonly=readonly))
+        sys.exit(run_claude(primary, extra, rest, cfg, shell=command == "shell", readonly=readonly,
+                            ports=ports))

@@ -7,6 +7,7 @@ runs locally with a fake claude."""
 import json
 import os
 import signal
+import socket
 import subprocess
 import sys
 import tempfile
@@ -247,6 +248,19 @@ class EndToEnd(unittest.TestCase):
         rc, out = self.run_sc("self", "-R", ".")
         self.assertEqual(rc, 1, out)
         self.assertIn(f"-R {self.tmp}/proj: the primary directory cannot be read-only", out)
+
+    def test_a_port_is_forwarded_by_the_sessions_ssh_unless_it_is_taken(self):
+        with socket.socket() as taken:
+            taken.bind(("127.0.0.1", 0))
+            taken.listen()
+            port = taken.getsockname()[1]
+            rc, out = self.run_sc("self", "-P", f"{port}:80", "--", "hello")
+            self.assertEqual(rc, 1, out)
+            self.assertIn(f"-P: cannot listen on port {port} on this host: Address already in use", out)
+            self.assertEqual(self.calls(), [])
+        rc, out = self.run_sc("self", "-P", f"{port}:80", "--", "hello", KELDER_DRY_RUN="1")
+        self.assertEqual(rc, 0, out)
+        self.assertIn(f"-o ExitOnForwardFailure=yes -L 127.0.0.1:{port}:localhost:80 ", out)
 
     def test_a_nearly_full_guest_disk_is_noted_at_boot_and_at_exit(self):
         (self.tmp / "bin/df").write_text("#!/bin/sh\necho 'Avail 1B-blocks'\necho '1610612736 21474836480'\n")

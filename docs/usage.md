@@ -12,8 +12,8 @@ kelder self shell                       # a shell in the guest instead of Claude
 
 ```text
 kelder [--] [CLAUDE_ARGS...]
-kelder self [-C DIR] [-a DIR]... [-R DIR]... [--] [CLAUDE_ARGS...]
-kelder self shell [-C DIR] [-a DIR]... [-R DIR]... [-- COMMAND [ARG...]]
+kelder self [-C DIR] [-a DIR]... [-R DIR]... [-P PORT]... [--] [CLAUDE_ARGS...]
+kelder self shell [-C DIR] [-a DIR]... [-R DIR]... [-P PORT]... [-- COMMAND [ARG...]]
 kelder self clean [-n] [NAME]
 kelder self delete NAME
 kelder self help
@@ -38,7 +38,14 @@ own:
   write to `DIR`. While a session has it attached, another session can
   only share it with `-R` as well. The primary directory cannot be
   read-only.
-- `-C`, `-a` and `-R` can be given in any order and combined; they end at
+- `self -P PORT`: reach the guest's `PORT` from the host, at
+  `127.0.0.1:PORT`, for as long as the session lasts: a development
+  server Claude starts in the guest can then be opened in the host's
+  browser. `-P HOST:GUEST` uses a different port on the host. Repeat it
+  for more ports. It is `ssh`'s forwarding on the session's own
+  connection, so nothing else on the network can reach the port, and a
+  session whose port is taken on the host does not start.
+- `-C`, `-a`, `-R` and `-P` can be given in any order and combined; they end at
   `--` or at the first argument that isn't one of them, and the rest
   goes to `claude`.
 - `self shell`: open a shell in the guest instead of starting Claude. It

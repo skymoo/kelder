@@ -5,6 +5,7 @@
 The rest of kelder reaches the machine through these functions; what they
 do is up to the backend, and QEMU is the only one (see qemu.py).
 """
+from collections.abc import Sequence
 from types import ModuleType
 
 from . import qemu
@@ -101,6 +102,10 @@ def guest_ok(*cmd: str) -> bool:
     return backend().guest_ok(*cmd)
 
 
-def session(tty: bool, cmd: list[str]) -> int:
-    """Run a command in the guest on this terminal; returns its exit status."""
-    return backend().session(tty, cmd)
+def session(tty: bool, cmd: list[str], ports: Sequence[tuple[int, int]] = ()) -> int:
+    """Run a command in the guest on this terminal; returns its exit status.
+
+    Each of ports is (the host's, the guest's): while the command runs, the
+    first, on the host's 127.0.0.1, reaches the second in the guest.
+    """
+    return backend().session(tty, cmd, ports)

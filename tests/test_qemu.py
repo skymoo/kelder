@@ -165,6 +165,16 @@ class Commands(Base):
         with mock.patch.object(qemu.subprocess, "call", return_value=0) as call:
             qemu.session(False, ["true"])
         self.assertNotIn("-t", call.call_args.args[0])
+        self.assertNotIn("-L", call.call_args.args[0])
+
+    def test_a_session_with_ports_has_ssh_listen_for_them_or_not_start(self):
+        with mock.patch.object(qemu.subprocess, "call", return_value=0) as call, \
+                mock.patch.object(qemu.os, "getuid", return_value=1000):
+            qemu.session(False, ["true"], [(8000, 8000), (8080, 80)])
+        argv = call.call_args.args[0]
+        start = argv.index("ExitOnForwardFailure=yes")
+        self.assertEqual(argv[start - 1:-2], ["-o", "ExitOnForwardFailure=yes", "-L", "127.0.0.1:8000:localhost:8000",
+                                              "-L", "127.0.0.1:8080:localhost:80"])
 
     def test_guest_commands_get_no_stdin(self):
         done = mock.Mock(returncode=3, stdout="out")
