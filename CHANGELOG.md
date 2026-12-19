@@ -2,6 +2,38 @@
 
 All notable changes to kelder are documented in this file.
 
+## 0.0.10 - 2026-12-19
+
+The environment variables kelder reads now start with `KELDER_`:
+`VM`, `CLAUDE_STATE`, `NO_UPDATE` and `DRY_RUN` are now `KELDER_VM`,
+`KELDER_CLAUDE_STATE`, `KELDER_NO_UPDATE` and `KELDER_DRY_RUN`. After
+upgrading from 0.0.9:
+
+- Rename them wherever you set them (shell profile, scripts,
+  aliases). While one is set under its old name only, `kelder` stops
+  and says which.
+
+### Added
+
+- Keep guest helper scripts up to date
+- Update guest helper scripts at boot
+- Warn when the guest disk is nearly full
+- Refresh an out-of-date base image
+- Share cached base images with testvm
+- Keep Python bytecode out of projects
+- Self shell runs a command in the guest
+- Attach a directory read-only with -R
+- User file packages for every machine
+- Reach guest ports from the host with -P
+
+### Changed
+
+- Prefix env variables with KELDER_
+
+### Fixed
+
+- Dry run shows state directory mount
+
 ## 0.0.9 - 2026-12-12
 
 ### Added
